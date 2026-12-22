@@ -1,0 +1,49 @@
+name: Build & Publish DesktopUI-Setup.exe
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile DesktopUI-Setup.exe with ps2exe
+        shell: pwsh
+        run: |
+          Install-Module -Name ps2exe -Force -Scope CurrentUser
+          New-Item -ItemType Directory -Path dist\suite -Force | Out-Null
+          Invoke-ps2exe -InputFile 'DesktopUI-Manager.ps1' -OutputFile 'dist\DesktopUI-Setup.exe' `
+            -Title 'Windows DesktopUI Suite' -Product 'Windows DesktopUI Suite' -Version '1.0.0.0'
+          Copy-Item 'dist\DesktopUI-Setup.exe' -Destination 'dist\suite\DesktopUI-Setup.exe' -Force
+          if (Test-Path 'configs') {
+            Copy-Item 'configs' -Destination 'dist\suite\configs' -Recurse -Force
+          }
+          Compress-Archive -Path 'dist\suite\*' -DestinationPath 'dist\DesktopUI-Suite-Windows.zip' -Force
+
+      - name: Publish to latest GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $repo = '${{ github.repository }}'
+          $sha = (git rev-parse --short HEAD).Trim()
+          $notes = "Unified Windows DesktopUI Suite installer (`DesktopUI-Setup.exe` and `DesktopUI-Suite-Windows.zip`) built from commit $sha."
+
+          gh release view latest --repo $repo *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload latest dist/DesktopUI-Setup.exe dist/DesktopUI-Suite-Windows.zip --repo $repo --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit latest --repo $repo --target main --notes "$notes"
+          } else {
+            gh release create latest dist/DesktopUI-Setup.exe dist/DesktopUI-Suite-Windows.zip --repo $repo --target main --title "Windows DesktopUI Suite (Latest)" --notes "$notes"
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
