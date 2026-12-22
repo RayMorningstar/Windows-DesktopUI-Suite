@@ -1,7 +1,6 @@
 {
   "version": 1,
   "pinned": [
-    "shell:AppsFolder\\Files_1y0xx7n9077q4!App",
     "shell:AppsFolder\\Microsoft.WindowsStore_8wekyb3d8bbwe!App",
     "shell:AppsFolder\\Microsoft.YourPhone_8wekyb3d8bbwe!App",
     "muelle:browser-profile:633a5c70726f6772616d2066696c65735c676f6f676c655c6368726f6d655c6170706c69636174696f6e5c6368726f6d652e657865/4368726f6d65/44656661756c74/",
@@ -51,7 +50,7 @@
   "startOnPointerDisplay": false,
   "showTrash": true,
   "showDownloads": true,
-  "pinExplorer": false,
+  "pinExplorer": true,
   "genie": true,
   "genieSpeed": "faster",
   "showMinimized": false,
