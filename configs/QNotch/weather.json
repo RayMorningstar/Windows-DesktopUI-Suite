@@ -1,0 +1,14 @@
+{
+  "Place": {
+    "Id": "2-1253102",
+    "Name": "Visakhapatnam",
+    "Detail": "Andhra Pradesh, India",
+    "Lat": 17.68009,
+    "Lon": 83.20161,
+    "Elevation": 25,
+    "TimeZone": "Asia/Kolkata",
+    "UrlPath": "India/Andhra Pradesh/Visakhapatanam/Visakhapatnam"
+  },
+  "Units": "Metric",
+  "ShowInPill": true
+}

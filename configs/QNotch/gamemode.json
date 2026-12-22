@@ -1,0 +1,12 @@
+{
+  "AutoDetect": true,
+  "Opacity": 0.6,
+  "Height": 22,
+  "OffsetX": 0,
+  "OffsetY": 0,
+  "Segments": {},
+  "AlwaysGame": [
+    "genshinimpact.exe"
+  ],
+  "NeverGame": []
+}

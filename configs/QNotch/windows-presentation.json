@@ -1,0 +1,12 @@
+{
+  "Tabs": {
+    "agents": false,
+    "ai": false,
+    "media": false
+  },
+  "Segments": {
+    "agents.pill": false,
+    "media.pill": true,
+    "media.glance": true
+  }
+}
