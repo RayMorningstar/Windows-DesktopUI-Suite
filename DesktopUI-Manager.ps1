@@ -10,11 +10,10 @@ $InstallDir = 'C:\Tools\DesktopUI'
 $ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent ([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) }
 $ManagerScript = Join-Path $InstallDir 'DesktopUI-Manager.ps1'
 $BackupConfigPath = Join-Path $InstallDir 'backup-config.json'
-$VersionsPath = Join-Path $InstallDir 'installed-versions.json'
-$LocalBackupDir = Join-Path $InstallDir 'backups'
 $RepoOwner = 'RayMorningstar'
 $RepoName = 'Windows-DesktopUI-Suite'
 $DefaultOffsetDips = 28
+$EmbeddedConfigsBase64 = '__EMBEDDED_CONFIGS_BASE64__'
 $script:LogQueue = $null
 
 function Write-Log([string]$Message, [switch]$Silent) {
@@ -46,13 +45,26 @@ function Start-ProcessNoWindow([string]$FilePath, [string]$Arguments = '', [stri
 }
 
 function Invoke-Download([string]$Url, [string]$OutFile) {
-    $p = Start-Process -FilePath 'curl.exe' -ArgumentList @(
-        '-sSfL', '--connect-timeout', '15', '--max-time', '120',
-        '-A', 'DesktopUI-Manager', '-o', $OutFile, $Url
-    ) -Wait -PassThru -NoNewWindow
-    if (-not $p -or $p.ExitCode -ne 0) {
-        $code = if ($p) { $p.ExitCode } else { -1 }
-        throw "Download failed (curl exit $code): $Url"
+    try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
+    $wc = New-Object System.Net.WebClient
+    $wc.Headers.Add('User-Agent', 'DesktopUI-Manager')
+    try {
+        $wc.DownloadFile($Url, $OutFile)
+    } finally {
+        $wc.Dispose()
+    }
+}
+
+function Invoke-ProcessWaitNoWindow([string]$FilePath, [string]$Arguments = '', [int]$TimeoutMs = 120000) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $FilePath
+    $psi.Arguments = $Arguments
+    $psi.CreateNoWindow = $true
+    $psi.UseShellExecute = $false
+    $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+    $p = [System.Diagnostics.Process]::Start($psi)
+    if ($p -and -not $p.WaitForExit($TimeoutMs)) {
+        Write-Log "Warning: $FilePath exceeded wait timeout; continuing."
     }
 }
 
@@ -81,43 +93,38 @@ function Copy-TreeSafe([string]$Src, [string]$Dst) {
     }
 }
 
-function Get-InstalledVersions {
-    $obj = [pscustomobject]@{ MuelleTag = ''; QNotchTag = '' }
-    if (Test-Path -LiteralPath $VersionsPath) {
-        try {
-            $parsed = Get-Content -LiteralPath $VersionsPath -Raw | ConvertFrom-Json
-            if ($parsed.MuelleTag) { $obj.MuelleTag = [string]$parsed.MuelleTag }
-            if ($parsed.QNotchTag) { $obj.QNotchTag = [string]$parsed.QNotchTag }
-        } catch {}
-    }
-    return $obj
-}
-
-function Save-InstalledVersions($Versions) {
-    Ensure-Directory $InstallDir
-    [ordered]@{
-        MuelleTag = [string]$Versions.MuelleTag
-        QNotchTag = [string]$Versions.QNotchTag
-    } | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $VersionsPath -Encoding UTF8
+function Get-ExeSemVer([string]$ExePath) {
+    if (-not (Test-Path -LiteralPath $ExePath)) { return '' }
+    try {
+        $vi = (Get-Item -LiteralPath $ExePath).VersionInfo
+        if ($vi.FileVersion) {
+            return "$($vi.FileMajorPart).$($vi.FileMinorPart).$($vi.FileBuildPart)"
+        }
+    } catch {}
+    return ''
 }
 
 function Install-LatestMuelle {
     $muelleExe = Join-Path $env:LOCALAPPDATA 'Programs\Muelle\muelle.exe'
-    $versions = Get-InstalledVersions
+    $localVer = Get-ExeSemVer $muelleExe
     $remoteTag = ''
+    $remoteVer = ''
     $downloadUrl = 'https://github.com/crafter-station/Muelle/releases/latest/download/Muelle-Setup.exe'
 
     Write-Log 'Checking latest Muelle release...'
     try {
         $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/crafter-station/Muelle/releases/latest' -Headers @{ 'User-Agent' = 'DesktopUI-Manager' } -TimeoutSec 20
-        if ($rel.tag_name) { $remoteTag = [string]$rel.tag_name }
+        if ($rel.tag_name) {
+            $remoteTag = [string]$rel.tag_name
+            $remoteVer = ($remoteTag -replace '^[vV]', '').Trim()
+        }
         $asset = $rel.assets | Where-Object { $_.name -eq 'Muelle-Setup.exe' } | Select-Object -First 1
         if ($asset -and $asset.browser_download_url) { $downloadUrl = [string]$asset.browser_download_url }
     } catch {
         Write-Log ('Warning: could not query Muelle release API: ' + $_.Exception.Message)
     }
 
-    if ($remoteTag -and (Test-Path -LiteralPath $muelleExe) -and ($versions.MuelleTag -eq $remoteTag)) {
+    if ($remoteVer -and $localVer -and ($localVer -eq $remoteVer)) {
         Write-Log "Muelle ($remoteTag) is already up to date — skipping download."
         return $false
     }
@@ -130,15 +137,7 @@ function Install-LatestMuelle {
         Write-Log "Downloaded Muelle-Setup.exe ($mb MB). Installing silently..."
         Stop-Process -Name muelle -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
-        $proc = Start-Process -FilePath $installer -ArgumentList '/S' -PassThru
-        if ($proc -and -not $proc.WaitForExit(60000)) {
-            Write-Log 'Warning: Muelle installer exceeded 60s wait; continuing.'
-        }
-        if ($remoteTag) {
-            $versions = Get-InstalledVersions
-            $versions.MuelleTag = $remoteTag
-            Save-InstalledVersions $versions
-        }
+        Invoke-ProcessWaitNoWindow -FilePath $installer -Arguments '/S' -TimeoutMs 60000
         Write-Log 'Muelle installed.'
         return $true
     } finally {
@@ -150,15 +149,16 @@ function Install-LatestOfficialQNotch {
     $qnotchDir = Join-Path $InstallDir 'QNotch'
     $qnotchExe = Join-Path $qnotchDir 'QNotch.exe'
     $verFile = Join-Path $qnotchDir 'version.txt'
-    $versions = Get-InstalledVersions
+    $localVer = Get-ExeSemVer $qnotchExe
 
     Write-Log 'Checking latest official QNotch release...'
     $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/Somafet/qnotch/releases/latest' -Headers @{ 'User-Agent' = 'DesktopUI-Manager' } -TimeoutSec 20
     $remoteTag = [string]$rel.tag_name
+    $remoteVer = ($remoteTag -replace '^[vV]', '').Trim()
     $asset = $rel.assets | Where-Object { $_.name -eq 'QNotch-self-contained.zip' } | Select-Object -First 1
     if (-not $asset) { throw 'QNotch-self-contained.zip not found on latest Somafet/qnotch release.' }
 
-    if ($remoteTag -and (Test-Path -LiteralPath $qnotchExe) -and ($versions.QNotchTag -eq $remoteTag)) {
+    if ($remoteVer -and $localVer -and ($localVer -eq $remoteVer)) {
         Write-Log "QNotch ($remoteTag) is already up to date — skipping download."
         return $false
     }
@@ -172,12 +172,8 @@ function Install-LatestOfficialQNotch {
         Stop-Process -Name QNotch -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
         Ensure-Directory $qnotchDir
-        tar.exe -xf $tmpZip -C $qnotchDir
-        if ($LASTEXITCODE -ne 0) { throw "tar.exe extraction failed (exit $LASTEXITCODE)" }
+        Invoke-ProcessWaitNoWindow -FilePath 'tar.exe' -Arguments "-xf `"$tmpZip`" -C `"$qnotchDir`"" -TimeoutMs 60000
         Set-Content -LiteralPath $verFile -Value ($remoteTag + '-' + $asset.id.ToString()) -Encoding ASCII
-        $versions = Get-InstalledVersions
-        $versions.QNotchTag = $remoteTag
-        Save-InstalledVersions $versions
         Write-Log "QNotch updated to $remoteTag."
         return $true
     } finally {
@@ -194,31 +190,38 @@ function Ensure-SuiteAssetsAndConfigs {
         Copy-Item -LiteralPath $PSCommandPath -Destination $ManagerScript -Force
     }
 
-    if (Test-Path -LiteralPath $localConfigs) {
-        if ($localConfigs -ne $targetConfigs) {
-            Copy-TreeSafe $localConfigs $targetConfigs
+    if (-not [string]::IsNullOrWhiteSpace($EmbeddedConfigsBase64) -and $EmbeddedConfigsBase64 -ne '__EMBEDDED_CONFIGS_BASE64__') {
+        $embZip = Join-Path $env:TEMP 'DesktopUI-Embedded-Configs.zip'
+        try {
+            [System.IO.File]::WriteAllBytes($embZip, [System.Convert]::FromBase64String($EmbeddedConfigsBase64))
+            Ensure-Directory $targetConfigs
+            Invoke-ProcessWaitNoWindow -FilePath 'tar.exe' -Arguments "-xf `"$embZip`" -C `"$targetConfigs`"" -TimeoutMs 30000
+            Write-Log 'Extracted embedded configs.'
+        } finally {
+            if (Test-Path -LiteralPath $embZip) { Remove-Item -LiteralPath $embZip -Force -ErrorAction SilentlyContinue }
         }
+    } elseif ((Test-Path -LiteralPath $localConfigs) -and ($localConfigs -ne $targetConfigs)) {
+        Copy-TreeSafe $localConfigs $targetConfigs
     }
 
-    if (-not (Test-Path -LiteralPath $ManagerScript) -or -not (Test-Path -LiteralPath $targetConfigs)) {
-        Write-Log "Downloading configs and DesktopUI-Manager.ps1 from $RepoOwner/$RepoName..."
+    if (-not (Test-Path -LiteralPath $ManagerScript)) {
+        Write-Log "Downloading DesktopUI-Manager.ps1 from $RepoOwner/$RepoName..."
+        Invoke-Download -Url "https://raw.githubusercontent.com/$RepoOwner/$RepoName/main/DesktopUI-Manager.ps1" -OutFile $ManagerScript
+    }
+
+    if (-not (Test-Path -LiteralPath $targetConfigs)) {
+        Write-Log "Downloading configs from $RepoOwner/$RepoName..."
         $archiveZip = Join-Path $env:TEMP 'DesktopUI-Suite-main.zip'
         $extractDir = Join-Path $env:TEMP 'DesktopUI-Suite-extract'
         try {
             Invoke-Download -Url "https://github.com/$RepoOwner/$RepoName/archive/refs/heads/main.zip" -OutFile $archiveZip
             if (Test-Path -LiteralPath $extractDir) { Remove-Item -LiteralPath $extractDir -Recurse -Force }
             Ensure-Directory $extractDir
-            tar.exe -xf $archiveZip -C $extractDir
+            Invoke-ProcessWaitNoWindow -FilePath 'tar.exe' -Arguments "-xf `"$archiveZip`" -C `"$extractDir`"" -TimeoutMs 60000
             $root = Get-ChildItem -LiteralPath $extractDir -Directory | Select-Object -First 1
             if ($root) {
-                $dlManager = Join-Path $root.FullName 'DesktopUI-Manager.ps1'
                 $dlConfigs = Join-Path $root.FullName 'configs'
-                if ((Test-Path -LiteralPath $dlManager) -and -not (Test-Path -LiteralPath $ManagerScript)) {
-                    Copy-Item -LiteralPath $dlManager -Destination $ManagerScript -Force
-                }
-                if ((Test-Path -LiteralPath $dlConfigs) -and -not (Test-Path -LiteralPath $targetConfigs)) {
-                    Copy-TreeSafe $dlConfigs $targetConfigs
-                }
+                if (Test-Path -LiteralPath $dlConfigs) { Copy-TreeSafe $dlConfigs $targetConfigs }
             }
         } finally {
             if (Test-Path -LiteralPath $archiveZip) { Remove-Item -LiteralPath $archiveZip -Force -ErrorAction SilentlyContinue }
@@ -451,8 +454,8 @@ function Invoke-Setup {
 
     Ensure-SuiteAssetsAndConfigs
     Write-Log 'Installing Dynamic Theme & Voidtools Everything via winget...'
-    winget install --id 9NBLGGH1ZBKW -e --accept-package-agreements --accept-source-agreements
-    winget install --id voidtools.Everything -e --accept-package-agreements --accept-source-agreements
+    Invoke-ProcessWaitNoWindow -FilePath 'winget.exe' -Arguments 'install --id 9NBLGGH1ZBKW -e --accept-package-agreements --accept-source-agreements' -TimeoutMs 180000
+    Invoke-ProcessWaitNoWindow -FilePath 'winget.exe' -Arguments 'install --id voidtools.Everything -e --accept-package-agreements --accept-source-agreements' -TimeoutMs 180000
     [void](Install-LatestMuelle)
     [void](Install-LatestOfficialQNotch)
     Register-DesktopTasks
@@ -489,14 +492,13 @@ function Invoke-Uninstall {
 
     $muelleUninst = Join-Path $env:LOCALAPPDATA 'Programs\Muelle\uninstall.exe'
     if (Test-Path -LiteralPath $muelleUninst) {
-        Start-Process -FilePath $muelleUninst -ArgumentList '/S' -Wait
+        Invoke-ProcessWaitNoWindow -FilePath $muelleUninst -Arguments '/S' -TimeoutMs 60000
     }
     $qDir = Join-Path $InstallDir 'QNotch'
     if (Test-Path -LiteralPath $qDir) { Remove-Item -LiteralPath $qDir -Recurse -Force -ErrorAction SilentlyContinue }
-    if (Test-Path -LiteralPath $VersionsPath) { Remove-Item -LiteralPath $VersionsPath -Force -ErrorAction SilentlyContinue }
 
-    winget uninstall --id 9NBLGGH1ZBKW -e --accept-source-agreements
-    winget uninstall --id voidtools.Everything -e --accept-source-agreements
+    Invoke-ProcessWaitNoWindow -FilePath 'winget.exe' -Arguments 'uninstall --id 9NBLGGH1ZBKW -e --accept-source-agreements' -TimeoutMs 120000
+    Invoke-ProcessWaitNoWindow -FilePath 'winget.exe' -Arguments 'uninstall --id voidtools.Everything -e --accept-source-agreements' -TimeoutMs 120000
 
     Write-Log 'Restoring Windows Explorer taskbar...'
     Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
@@ -1021,8 +1023,8 @@ function Show-WpfGui {
 
         $iss = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
         $exportFuncs = @(
-            'Write-Log', 'Ensure-Directory', 'Start-ProcessNoWindow', 'Invoke-Download', 'Copy-TreeSafe',
-            'Get-InstalledVersions', 'Save-InstalledVersions', 'Install-LatestMuelle',
+            'Write-Log', 'Ensure-Directory', 'Start-ProcessNoWindow', 'Invoke-Download', 'Invoke-ProcessWaitNoWindow', 'Copy-TreeSafe',
+            'Get-ExeSemVer', 'Install-LatestMuelle',
             'Install-LatestOfficialQNotch', 'Ensure-SuiteAssetsAndConfigs', 'Register-DesktopTasks',
             'Set-BackupTask', 'Get-DetectedCloudDrives', 'Save-BackupChoice', 'Invoke-Backup',
             'Invoke-Restart', 'Invoke-Setup', 'Invoke-Update', 'Invoke-Uninstall'
@@ -1031,7 +1033,7 @@ function Show-WpfGui {
             $fn = Get-Item ("Function:\" + $fnName)
             $iss.Commands.Add((New-Object System.Management.Automation.Runspaces.SessionStateFunctionEntry($fn.Name, $fn.Definition)))
         }
-        foreach ($varName in @('InstallDir', 'ScriptDir', 'ManagerScript', 'BackupConfigPath', 'VersionsPath', 'LocalBackupDir', 'RepoOwner', 'RepoName', 'DefaultOffsetDips')) {
+        foreach ($varName in @('InstallDir', 'ScriptDir', 'ManagerScript', 'BackupConfigPath', 'LocalBackupDir', 'RepoOwner', 'RepoName', 'DefaultOffsetDips', 'EmbeddedConfigsBase64')) {
             $val = Get-Variable -Name $varName -ValueOnly
             $iss.Variables.Add((New-Object System.Management.Automation.Runspaces.SessionStateVariableEntry($varName, $val, $null)))
         }
