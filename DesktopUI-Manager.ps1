@@ -1019,10 +1019,35 @@ function Show-WpfGui {
     [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="DesktopUI Suite" Width="560" SizeToContent="Height"
-        WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize"
-        Background="#111318" Foreground="#F8FAFC" FontFamily="Segoe UI Variable, Segoe UI">
+        Title="DesktopUI Suite" Width="560" MinWidth="540" SizeToContent="Height"
+        WindowStartupLocation="CenterScreen" WindowStyle="None" AllowsTransparency="True"
+        Background="Transparent" ResizeMode="CanResize"
+        Foreground="#F8FAFC" FontFamily="Segoe UI Variable, Segoe UI">
     <Window.Resources>
+        <Style x:Key="TrafficBtn" TargetType="Button">
+            <Setter Property="Width" Value="14"/>
+            <Setter Property="Height" Value="14"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Dot" Background="{TemplateBinding Background}" CornerRadius="7">
+                            <TextBlock x:Name="Sym" Text="{TemplateBinding Content}" FontSize="10" FontWeight="Bold"
+                                       Foreground="#CC0F172A" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Margin="0,-1,0,0" Visibility="Collapsed"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Sym" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="Dot" Property="Opacity" Value="0.9"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="CardBtn" TargetType="Button">
             <Setter Property="Height" Value="54"/>
             <Setter Property="Margin" Value="0,0,0,8"/>
@@ -1106,16 +1131,38 @@ function Show-WpfGui {
         </Style>
     </Window.Resources>
 
-    <Grid Margin="22,20,22,20">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+    <Border CornerRadius="14" Background="#EA111318" BorderBrush="#26FFFFFF" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Margin="0,0,0,12">
-            <TextBlock Text="DesktopUI Suite" FontSize="22" FontWeight="Bold" Foreground="#F8FAFC"/>
-            <TextBlock Text="macOS-style dock, Dynamic Island &amp; smart desktop tools" FontSize="12.5" Foreground="#94A3B8" Margin="0,3,0,10"/>
+            <!-- Frosted Glass (Acrylic) Title Bar -->
+            <Border x:Name="TitleBar" Grid.Row="0" Background="#CC161B26" CornerRadius="14,14,0,0"
+                    BorderBrush="#1FFFFFFF" BorderThickness="0,0,0,1" Padding="18,11">
+                <DockPanel LastChildFill="False">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Image x:Name="TitleIcon" Width="18" Height="18" Margin="0,0,9,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <TextBlock Text="DesktopUI Suite" FontSize="13.5" FontWeight="SemiBold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <Button x:Name="BtnMin" Style="{StaticResource TrafficBtn}" Background="#F59E0B" Content="-" ToolTip="Minimize"/>
+                        <Button x:Name="BtnMax" Style="{StaticResource TrafficBtn}" Background="#10B981" Content="+" ToolTip="Maximize / Restore"/>
+                        <Button x:Name="BtnClose" Style="{StaticResource TrafficBtn}" Background="#EF4444" Content="&#x00D7;" Margin="0" ToolTip="Close"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <Grid Grid.Row="1" Margin="22,16,22,20">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                    <TextBlock Text="macOS-style dock, Dynamic Island &amp; smart desktop tools" FontSize="12.5" Foreground="#94A3B8" Margin="0,0,0,10"/>
             <Border Background="#1A1D24" BorderBrush="#2B303C" BorderThickness="1" CornerRadius="8" Padding="10,7">
                 <UniformGrid Columns="4">
                     <StackPanel HorizontalAlignment="Center">
@@ -1227,11 +1274,32 @@ function Show-WpfGui {
                 </Border>
             </StackPanel>
         </Border>
-    </Grid>
+            </Grid>
+        </Grid>
+    </Border>
 </Window>
 "@
 
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+    $win.Add_SourceInitialized({
+        try {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class DwmAcrylicHelper {
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+}
+'@
+            $hwnd = (New-Object System.Windows.Interop.WindowInteropHelper $win).Handle
+            if ($hwnd -ne [IntPtr]::Zero) {
+                $dark = 1
+                [void][DwmAcrylicHelper]::DwmSetWindowAttribute($hwnd, 20, [ref]$dark, 4)
+                $acrylic = 3
+                [void][DwmAcrylicHelper]::DwmSetWindowAttribute($hwnd, 38, [ref]$acrylic, 4)
+            }
+        } catch {}
+    })
     try {
         $currentExe = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
         if (Test-Path -LiteralPath $script:IconPath) {
@@ -1244,7 +1312,24 @@ function Show-WpfGui {
                     $ico.Handle, [System.Windows.Int32Rect]::Empty, [System.Windows.Media.Imaging.BitmapSizeOptions]::FromEmptyOptions())
             }
         }
+        $titleIcon = $win.FindName('TitleIcon')
+        if ($titleIcon -and $win.Icon) { $titleIcon.Source = $win.Icon }
     } catch {}
+
+    $win.FindName('TitleBar').Add_MouseLeftButtonDown({
+        if ($_.ChangedButton -eq [System.Windows.Input.MouseButton]::Left) {
+            try { $win.DragMove() } catch {}
+        }
+    })
+    $win.FindName('BtnMin').Add_Click({ $win.WindowState = [System.Windows.WindowState]::Minimized })
+    $win.FindName('BtnMax').Add_Click({
+        $win.WindowState = if ($win.WindowState -eq [System.Windows.WindowState]::Maximized) {
+            [System.Windows.WindowState]::Normal
+        } else {
+            [System.Windows.WindowState]::Maximized
+        }
+    })
+    $win.FindName('BtnClose').Add_Click({ $win.Close() })
 
     $logBox = $win.FindName('LogBox')
     $statusHeadline = $win.FindName('StatusHeadline')
@@ -1289,10 +1374,10 @@ function Show-WpfGui {
     $detailsBtn.Add_Click({
         if ($detailsBorder.Visibility -eq [System.Windows.Visibility]::Collapsed) {
             $detailsBorder.Visibility = [System.Windows.Visibility]::Visible
-            $detailsBtn.Content = "Hide details `u{25B4}"
+            $detailsBtn.Content = ('Hide details ' + [char]0x25B4)
         } else {
             $detailsBorder.Visibility = [System.Windows.Visibility]::Collapsed
-            $detailsBtn.Content = "Show details `u{25BE}"
+            $detailsBtn.Content = ('Show details ' + [char]0x25BE)
         }
     })
 
