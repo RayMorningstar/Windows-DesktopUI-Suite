@@ -5,6 +5,8 @@ on:
     branches:
       - main
   workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * *'
 
 permissions:
   contents: write
@@ -33,7 +35,7 @@ jobs:
           Set-Content -LiteralPath $buildScript -Value $content -Encoding UTF8
 
           Invoke-ps2exe -InputFile $buildScript -OutputFile 'dist\DesktopUI-Setup.exe' `
-            -noConsole -STA -Title 'Windows DesktopUI Suite' -Product 'Windows DesktopUI Suite' -Version '1.0.0.0'
+            -iconFile 'assets\desktopui-icon.ico' -noConsole -STA -Title 'Windows DesktopUI Suite' -Product 'Windows DesktopUI Suite' -Version '1.0.0.0'
           Copy-Item 'dist\DesktopUI-Setup.exe' -Destination 'dist\suite\DesktopUI-Setup.exe' -Force
           if (Test-Path 'configs') {
             Copy-Item 'configs' -Destination 'dist\suite\configs' -Recurse -Force

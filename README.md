@@ -12,13 +12,13 @@ All-in-one Windows 11 macOS-style desktop suite installer (**Muelle + QNotch + D
    - Direct download: [`DesktopUI-Setup.exe`](https://github.com/RayMorningstar/Windows-DesktopUI-Suite/releases/latest/download/DesktopUI-Setup.exe)
 2. Double-click **`DesktopUI-Setup.exe`**.
    > **Windows SmartScreen Note:** Because `DesktopUI-Setup.exe` is compiled automatically by GitHub Actions without a paid EV code-signing certificate, Windows Defender SmartScreen may show *"Windows protected your PC"*. Click **More info** → **Run anyway** to run the installer.
-3. Use the clickable dark-themed **DesktopUI Suite Manager** GUI window (zero terminal windows):
-   - **First-Time Install & Setup** — Installs Muelle, official QNotch, Dynamic Theme, and Voidtools Everything (skipping any already up-to-date apps via `installed-versions.json`); applies sanitized `configs/` (downloading from this repo if run standalone); opens the Cloud Backup picker; registers silent background tasks (`StartDesktopUIOnLogon`, `SyncDesktopUIOnAILaunch`, `QNotch-Offset`); and launches the desktop UI.
+3. Use the clickable dark-themed **DesktopUI Suite** GUI window (custom icon, live app status badges, and CCleaner-style progress bar with zero terminal windows):
+   - **First-Time Install & Setup** — Checks each app individually (**Muelle**, **QNotch**, **Dynamic Theme**, **Voidtools Everything**); installs only missing apps and applies embedded `configs/` only for newly installed apps (preserving existing settings); registers QNotch under `%LOCALAPPDATA%\Programs\QNotch` with a Start Menu shortcut and Windows *Installed apps* entry; creates a `DesktopUI Suite` Start Menu shortcut; registers silent logon tasks (`StartDesktopUIOnLogon`, `SyncDesktopUIOnAILaunch`, `QNotch-Offset`); launches the desktop UI; configures cloud backup; and optionally cleans up a temporary `Downloads` installer.
    - **Restart Muelle & QNotch** — Cleanly restarts `muelle.exe`, `QNotch.exe`, and the 28px Win32 flush-alignment watcher.
    - **Update Muelle & QNotch Now** — Checks GitHub Releases for newer tags of Muelle and QNotch before downloading, updates only what changed, and restarts cleanly.
    - **Configure Cloud Backup** — Checkbox selector for Google Drive, OneDrive, Dropbox, Proton Drive, iCloud Drive, local folder only (`backups/`), or disabling backups (`backup-config.json`).
    - **Run Backup Now** — Compresses your Muelle, QNotch, and Everything configs plus suite scripts into a timestamped `.zip` in your selected destination(s), keeping the 5 newest backups per target.
-   - **Uninstall & Restore Stock Windows** — Prompts for confirmation, cleanly stops Muelle, QNotch, and background watchers, removes scheduled tasks and startup shortcuts, uninstalls Muelle, QNotch, Dynamic Theme, and Everything, and restarts `explorer.exe` to restore the native Windows taskbar.
+   - **Uninstall & Restore Stock Windows** — Prompts for confirmation, cleanly stops Muelle, QNotch, and background watchers, removes scheduled tasks and shortcuts, uninstalls Muelle, QNotch, Dynamic Theme, and Everything, and restarts `explorer.exe` to restore the native Windows taskbar.
 
 ---
 

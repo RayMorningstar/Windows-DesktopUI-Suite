@@ -15,6 +15,10 @@ $script:RepoOwner = 'RayMorningstar'
 $script:RepoName = 'Windows-DesktopUI-Suite'
 $script:DefaultOffsetDips = 28
 $script:EmbeddedConfigsBase64 = '__EMBEDDED_CONFIGS_BASE64__'
+$script:QNotchDir = Join-Path $env:LOCALAPPDATA 'Programs\QNotch'
+$script:QNotchExe = Join-Path $script:QNotchDir 'QNotch.exe'
+$script:SetupExePath = Join-Path $script:InstallDir 'DesktopUI-Setup.exe'
+$script:IconPath = Join-Path $script:InstallDir 'assets\desktopui-icon.ico'
 $script:LogQueue = $null
 
 function Write-Log([string]$Message, [switch]$Silent) {
@@ -146,11 +150,54 @@ function Install-LatestMuelle {
     }
 }
 
+function Register-QNotchApp([string]$VersionTag = '') {
+    if (-not (Test-Path -LiteralPath $script:QNotchExe)) { return }
+    $startMenuDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
+    Ensure-Directory $startMenuDir
+    $qLnk = Join-Path $startMenuDir 'QNotch.lnk'
+    $shell = New-Object -ComObject WScript.Shell
+    $sc = $shell.CreateShortcut($qLnk)
+    $sc.TargetPath = $script:QNotchExe
+    $sc.WorkingDirectory = $script:QNotchDir
+    $sc.IconLocation = "$script:QNotchExe,0"
+    $sc.Save()
+
+    $ver = Get-ExeSemVer $script:QNotchExe
+    if ([string]::IsNullOrWhiteSpace($ver) -and $VersionTag) { $ver = ($VersionTag -replace '^[vV]', '').Trim() }
+    if ([string]::IsNullOrWhiteSpace($ver)) { $ver = '0.16.0' }
+
+    $regPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\QNotch'
+    Ensure-Directory $regPath
+    $uninstCmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command `"Stop-Process -Name QNotch -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath '$script:QNotchDir' -Recurse -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath '$qLnk' -Force -ErrorAction SilentlyContinue; Remove-Item -Path '$regPath' -Recurse -Force -ErrorAction SilentlyContinue`""
+    Set-ItemProperty -Path $regPath -Name 'DisplayName' -Value 'QNotch'
+    Set-ItemProperty -Path $regPath -Name 'DisplayVersion' -Value $ver
+    Set-ItemProperty -Path $regPath -Name 'Publisher' -Value 'Somafet'
+    Set-ItemProperty -Path $regPath -Name 'InstallLocation' -Value $script:QNotchDir
+    Set-ItemProperty -Path $regPath -Name 'DisplayIcon' -Value $script:QNotchExe
+    Set-ItemProperty -Path $regPath -Name 'UninstallString' -Value $uninstCmd
+    Set-ItemProperty -Path $regPath -Name 'NoModify' -Value 1 -Type DWord
+    Set-ItemProperty -Path $regPath -Name 'NoRepair' -Value 1 -Type DWord
+}
+
+function Get-AppInstallStatus {
+    $muelleOk = Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\Muelle\muelle.exe')
+    $qnotchOk = Test-Path -LiteralPath $script:QNotchExe
+    $dynOk = $false
+    try { $dynOk = @(Get-AppxPackage -Name '*DynamicTheme*' -ErrorAction SilentlyContinue).Count -gt 0 } catch {}
+    $evOk = (Test-Path -LiteralPath 'C:\Program Files\Everything\Everything.exe') -or
+            (Test-Path -LiteralPath 'C:\Program Files (x86)\Everything\Everything.exe') -or
+            ($null -ne (Get-Command 'Everything.exe' -ErrorAction SilentlyContinue))
+    return [pscustomobject]@{
+        Muelle       = $muelleOk
+        QNotch       = $qnotchOk
+        DynamicTheme = $dynOk
+        Everything   = $evOk
+    }
+}
+
 function Install-LatestOfficialQNotch {
-    $qnotchDir = Join-Path $script:InstallDir 'QNotch'
-    $qnotchExe = Join-Path $qnotchDir 'QNotch.exe'
-    $verFile = Join-Path $qnotchDir 'version.txt'
-    $localVer = Get-ExeSemVer $qnotchExe
+    $verFile = Join-Path $script:QNotchDir 'version.txt'
+    $localVer = Get-ExeSemVer $script:QNotchExe
 
     Write-Log 'Checking latest official QNotch release...'
     $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/Somafet/qnotch/releases/latest' -Headers @{ 'User-Agent' = 'DesktopUI-Manager' } -TimeoutSec 20
@@ -161,6 +208,7 @@ function Install-LatestOfficialQNotch {
 
     if ($remoteVer -and $localVer -and ($localVer -eq $remoteVer)) {
         Write-Log "QNotch ($remoteTag) is already up to date — skipping download."
+        Register-QNotchApp $remoteTag
         return $false
     }
 
@@ -172,9 +220,10 @@ function Install-LatestOfficialQNotch {
         Write-Log "Downloaded QNotch-self-contained.zip ($mb MB). Extracting..."
         Stop-Process -Name QNotch -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
-        Ensure-Directory $qnotchDir
-        Invoke-ProcessWaitNoWindow -FilePath 'tar.exe' -Arguments "-xf `"$tmpZip`" -C `"$qnotchDir`"" -TimeoutMs 60000
+        Ensure-Directory $script:QNotchDir
+        Invoke-ProcessWaitNoWindow -FilePath 'tar.exe' -Arguments "-xf `"$tmpZip`" -C `"$script:QNotchDir`"" -TimeoutMs 60000
         Set-Content -LiteralPath $verFile -Value ($remoteTag + '-' + $asset.id.ToString()) -Encoding ASCII
+        Register-QNotchApp $remoteTag
         Write-Log "QNotch updated to $remoteTag."
         return $true
     } finally {
@@ -183,12 +232,22 @@ function Install-LatestOfficialQNotch {
 }
 
 function Ensure-SuiteAssetsAndConfigs {
+    param(
+        [switch]$ApplyMuelleConfig,
+        [switch]$ApplyQNotchConfig
+    )
+
     Ensure-Directory $script:InstallDir
     $localConfigs = Join-Path $script:ScriptDir 'configs'
     $targetConfigs = Join-Path $script:InstallDir 'configs'
 
     if ($PSCommandPath -and $PSCommandPath -like '*.ps1' -and ($PSCommandPath -ne $script:ManagerScript)) {
         Copy-Item -LiteralPath $PSCommandPath -Destination $script:ManagerScript -Force
+    }
+
+    $currentExe = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    if ($currentExe -like '*DesktopUI-Setup.exe' -and ($currentExe -ne $script:SetupExePath)) {
+        Copy-Item -LiteralPath $currentExe -Destination $script:SetupExePath -Force
     }
 
     if (-not [string]::IsNullOrWhiteSpace($script:EmbeddedConfigsBase64) -and $script:EmbeddedConfigsBase64 -ne '__EMBEDDED_CONFIGS_BASE64__') {
@@ -230,12 +289,17 @@ function Ensure-SuiteAssetsAndConfigs {
         }
     }
 
-    $mSrc = Join-Path $targetConfigs 'Muelle'
-    if (Test-Path -LiteralPath $mSrc) { Copy-TreeSafe $mSrc (Join-Path $env:APPDATA 'Muelle') }
+    if ($ApplyMuelleConfig) {
+        $mSrc = Join-Path $targetConfigs 'Muelle'
+        if (Test-Path -LiteralPath $mSrc) { Copy-TreeSafe $mSrc (Join-Path $env:APPDATA 'Muelle') }
+        Write-Log 'Applied default Muelle config.'
+    }
 
-    $qSrc = Join-Path $targetConfigs 'QNotch'
-    if (Test-Path -LiteralPath $qSrc) { Copy-TreeSafe $qSrc (Join-Path $env:APPDATA 'QNotch') }
-    Write-Log 'Sanitized configs applied.'
+    if ($ApplyQNotchConfig) {
+        $qSrc = Join-Path $targetConfigs 'QNotch'
+        if (Test-Path -LiteralPath $qSrc) { Copy-TreeSafe $qSrc (Join-Path $env:APPDATA 'QNotch') }
+        Write-Log 'Applied default QNotch config.'
+    }
 }
 
 function Register-DesktopTasks {
@@ -265,7 +329,22 @@ function Register-DesktopTasks {
     Register-ScheduledTask -TaskName 'StartDesktopUIOnLogon' -Action $startAction -Trigger $startTrigger -Settings $startSettings -Principal $principal `
         -Description 'Silently launches Muelle, QNotch, and the 28px Offset watcher at user logon.' -Force | Out-Null
 
-    Write-Log 'Registered silent logon tasks (StartDesktopUIOnLogon, SyncDesktopUIOnAILaunch, QNotch-Offset).'
+    $startMenuDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
+    Ensure-Directory $startMenuDir
+    $suiteLnk = Join-Path $startMenuDir 'DesktopUI Suite.lnk'
+    $scSuite = $shell.CreateShortcut($suiteLnk)
+    if (Test-Path -LiteralPath $script:SetupExePath) {
+        $scSuite.TargetPath = $script:SetupExePath
+        $scSuite.IconLocation = "$script:SetupExePath,0"
+    } else {
+        $scSuite.TargetPath = 'powershell.exe'
+        $scSuite.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script:ManagerScript`""
+        if (Test-Path -LiteralPath $script:IconPath) { $scSuite.IconLocation = "$script:IconPath,0" }
+    }
+    $scSuite.WorkingDirectory = $script:InstallDir
+    $scSuite.Save()
+
+    Write-Log 'Registered silent logon tasks & Start Menu shortcuts.'
 }
 
 function Set-BackupTask([bool]$Enable) {
@@ -440,9 +519,8 @@ function Invoke-Restart {
     } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 1
 
-    $qExe = Join-Path $script:InstallDir 'QNotch\QNotch.exe'
     $mExe = Join-Path $env:LOCALAPPDATA 'Programs\Muelle\muelle.exe'
-    if (Test-Path -LiteralPath $qExe) { Start-ProcessNoWindow -FilePath $qExe -WorkingDirectory (Split-Path $qExe -Parent) }
+    if (Test-Path -LiteralPath $script:QNotchExe) { Start-ProcessNoWindow -FilePath $script:QNotchExe -WorkingDirectory $script:QNotchDir }
     if (Test-Path -LiteralPath $mExe) { Start-ProcessNoWindow -FilePath $mExe -WorkingDirectory (Split-Path $mExe -Parent) }
     if (Test-Path -LiteralPath $script:ManagerScript) {
         Start-ProcessNoWindow -FilePath 'powershell.exe' -Arguments "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script:ManagerScript`" -Action Offset" -WorkingDirectory $script:InstallDir
@@ -453,17 +531,41 @@ function Invoke-Restart {
 function Invoke-Setup {
     param([switch]$SkipBackupConfig)
 
-    Ensure-SuiteAssetsAndConfigs
-    Write-Log 'Installing Dynamic Theme & Voidtools Everything via winget...'
-    Invoke-ProcessWaitNoWindow -FilePath 'winget.exe' -Arguments 'install --id 9NBLGGH1ZBKW -e --accept-package-agreements --accept-source-agreements' -TimeoutMs 180000
-    Invoke-ProcessWaitNoWindow -FilePath 'winget.exe' -Arguments 'install --id voidtools.Everything -e --accept-package-agreements --accept-source-agreements' -TimeoutMs 180000
-    [void](Install-LatestMuelle)
-    [void](Install-LatestOfficialQNotch)
+    $status = Get-AppInstallStatus
+    Ensure-SuiteAssetsAndConfigs -ApplyMuelleConfig:(-not $status.Muelle) -ApplyQNotchConfig:(-not $status.QNotch)
+
+    if (-not $status.Muelle) {
+        [void](Install-LatestMuelle)
+    } else {
+        Write-Log 'Muelle is already installed — preserving existing settings.'
+    }
+
+    if (-not $status.QNotch) {
+        [void](Install-LatestOfficialQNotch)
+    } else {
+        Register-QNotchApp
+        Write-Log 'QNotch is already installed — preserving existing settings.'
+    }
+
+    if (-not $status.DynamicTheme) {
+        Write-Log 'Installing Dynamic Theme via winget...'
+        Invoke-ProcessWaitNoWindow -FilePath 'winget.exe' -Arguments 'install --id 9NBLGGH1ZBKW -e --accept-package-agreements --accept-source-agreements' -TimeoutMs 180000
+    } else {
+        Write-Log 'Dynamic Theme is already installed — skipping.'
+    }
+
+    if (-not $status.Everything) {
+        Write-Log 'Installing Voidtools Everything via winget...'
+        Invoke-ProcessWaitNoWindow -FilePath 'winget.exe' -Arguments 'install --id voidtools.Everything -e --accept-package-agreements --accept-source-agreements' -TimeoutMs 180000
+    } else {
+        Write-Log 'Voidtools Everything is already installed — skipping.'
+    }
+
     Register-DesktopTasks
+    Invoke-Restart
     if (-not $SkipBackupConfig) {
         Invoke-ConfigureBackupCli
     }
-    Invoke-Restart
     Write-Log 'First-time setup complete!'
 }
 
@@ -495,8 +597,11 @@ function Invoke-Uninstall {
     if (Test-Path -LiteralPath $muelleUninst) {
         Invoke-ProcessWaitNoWindow -FilePath $muelleUninst -Arguments '/S' -TimeoutMs 60000
     }
-    $qDir = Join-Path $script:InstallDir 'QNotch'
-    if (Test-Path -LiteralPath $qDir) { Remove-Item -LiteralPath $qDir -Recurse -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $script:QNotchDir) { Remove-Item -LiteralPath $script:QNotchDir -Recurse -Force -ErrorAction SilentlyContinue }
+    $startMenuDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
+    Remove-Item -LiteralPath (Join-Path $startMenuDir 'QNotch.lnk') -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Join-Path $startMenuDir 'DesktopUI Suite.lnk') -Force -ErrorAction SilentlyContinue
+    Remove-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\QNotch' -Recurse -Force -ErrorAction SilentlyContinue
 
     Invoke-ProcessWaitNoWindow -FilePath 'winget.exe' -Arguments 'uninstall --id 9NBLGGH1ZBKW -e --accept-source-agreements' -TimeoutMs 120000
     Invoke-ProcessWaitNoWindow -FilePath 'winget.exe' -Arguments 'uninstall --id voidtools.Everything -e --accept-source-agreements' -TimeoutMs 120000
@@ -989,9 +1094,29 @@ function Show-WpfGui {
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Margin="0,0,0,16">
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
             <TextBlock Text="DesktopUI Suite" FontSize="22" FontWeight="Bold" Foreground="#F8FAFC"/>
-            <TextBlock Text="macOS-style dock, Dynamic Island &amp; smart desktop tools" FontSize="12.5" Foreground="#94A3B8" Margin="0,3,0,0"/>
+            <TextBlock Text="macOS-style dock, Dynamic Island &amp; smart desktop tools" FontSize="12.5" Foreground="#94A3B8" Margin="0,3,0,10"/>
+            <Border Background="#1A1D24" BorderBrush="#2B303C" BorderThickness="1" CornerRadius="8" Padding="10,7">
+                <UniformGrid Columns="4">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="Muelle" FontSize="11" FontWeight="SemiBold" Foreground="#CBD5E1" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="BadgeMuelle" Text="Checking..." FontSize="10.5" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="QNotch" FontSize="11" FontWeight="SemiBold" Foreground="#CBD5E1" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="BadgeQNotch" Text="Checking..." FontSize="10.5" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="Dynamic Theme" FontSize="11" FontWeight="SemiBold" Foreground="#CBD5E1" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="BadgeDynamicTheme" Text="Checking..." FontSize="10.5" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="Everything" FontSize="11" FontWeight="SemiBold" Foreground="#CBD5E1" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="BadgeEverything" Text="Checking..." FontSize="10.5" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </UniformGrid>
+            </Border>
         </StackPanel>
 
         <StackPanel Grid.Row="1">
@@ -1088,12 +1213,30 @@ function Show-WpfGui {
 "@
 
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+    try {
+        $currentExe = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        if (Test-Path -LiteralPath $script:IconPath) {
+            $win.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([Uri]::new($script:IconPath))
+        } elseif ($currentExe -like '*DesktopUI-Setup.exe') {
+            Add-Type -AssemblyName System.Drawing
+            $ico = [System.Drawing.Icon]::ExtractAssociatedIcon($currentExe)
+            if ($ico) {
+                $win.Icon = [System.Windows.Interop.Imaging]::CreateBitmapSourceFromHIcon(
+                    $ico.Handle, [System.Windows.Int32Rect]::Empty, [System.Windows.Media.Imaging.BitmapSizeOptions]::FromEmptyOptions())
+            }
+        }
+    } catch {}
+
     $logBox = $win.FindName('LogBox')
     $statusHeadline = $win.FindName('StatusHeadline')
     $percentText = $win.FindName('PercentText')
     $progressBar = $win.FindName('MainProgress')
     $detailsBtn = $win.FindName('DetailsToggleBtn')
     $detailsBorder = $win.FindName('DetailsBorder')
+    $badgeMuelle = $win.FindName('BadgeMuelle')
+    $badgeQNotch = $win.FindName('BadgeQNotch')
+    $badgeDynamic = $win.FindName('BadgeDynamicTheme')
+    $badgeEverything = $win.FindName('BadgeEverything')
     $buttons = @(
         $win.FindName('BtnSetup'),
         $win.FindName('BtnRestart'),
@@ -1102,6 +1245,27 @@ function Show-WpfGui {
         $win.FindName('BtnBackup'),
         $win.FindName('BtnUninstall')
     )
+
+    function Update-StatusBadges {
+        $st = Get-AppInstallStatus
+        $green = [System.Windows.Media.BrushConverter]::new().ConvertFromString('#4ADE80')
+        $muted = [System.Windows.Media.BrushConverter]::new().ConvertFromString('#64748B')
+        $pairs = @(
+            @($badgeMuelle, $st.Muelle),
+            @($badgeQNotch, $st.QNotch),
+            @($badgeDynamic, $st.DynamicTheme),
+            @($badgeEverything, $st.Everything)
+        )
+        foreach ($pair in $pairs) {
+            if ($pair[1]) {
+                $pair[0].Text = [char]0x2713 + ' Installed'
+                $pair[0].Foreground = $green
+            } else {
+                $pair[0].Text = [char]0x2022 + ' Not Installed'
+                $pair[0].Foreground = $muted
+            }
+        }
+    }
 
     $detailsBtn.Add_Click({
         if ($detailsBorder.Visibility -eq [System.Windows.Visibility]::Collapsed) {
@@ -1116,6 +1280,7 @@ function Show-WpfGui {
     $script:ActivePs = $null
     $script:ActiveAsync = $null
     $script:ActiveRunspace = $null
+    $script:CurrentCommand = ''
     $script:CurrentProgress = 0
 
     function Set-UiBusy([bool]$Busy, [string]$Headline, [int]$Progress = -1) {
@@ -1145,9 +1310,12 @@ function Show-WpfGui {
             }
         }
         if ($null -ne $script:ActiveAsync -and $script:ActiveAsync.IsCompleted) {
+            $finishedCmd = $script:CurrentCommand
+            $hadErr = $false
             try {
                 [void]$script:ActivePs.EndInvoke($script:ActiveAsync)
                 if ($script:ActivePs.Streams.Error.Count -gt 0) {
+                    $hadErr = $true
                     foreach ($err in $script:ActivePs.Streams.Error) {
                         $script:LogQueue.Enqueue('ERROR: ' + $err.ToString())
                     }
@@ -1157,6 +1325,7 @@ function Show-WpfGui {
                     Set-UiBusy $false $doneText 100
                 }
             } catch {
+                $hadErr = $true
                 $script:LogQueue.Enqueue('ERROR: ' + $_.Exception.Message)
                 Set-UiBusy $false ('Error: ' + $_.Exception.Message) 100
             } finally {
@@ -1165,6 +1334,29 @@ function Show-WpfGui {
                 $script:ActivePs = $null
                 $script:ActiveAsync = $null
                 $script:ActiveRunspace = $null
+                $script:CurrentCommand = ''
+            }
+
+            if ($finishedCmd -in @('Invoke-Setup', 'Invoke-Update', 'Invoke-Uninstall')) {
+                Update-StatusBadges
+            }
+            if (-not $hadErr -and $finishedCmd -eq 'Invoke-Setup') {
+                try { Show-ConfigureBackupDialog $win } catch { Write-Log ('ERROR: ' + $_.Exception.Message) }
+                try {
+                    $exeNow = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+                    if ($exeNow -like '*DesktopUI-Setup.exe' -and $exeNow -match '\\Downloads\\') {
+                        $delRes = [System.Windows.MessageBox]::Show(
+                            $win,
+                            "Setup is complete and DesktopUI Suite has been installed to $script:InstallDir.`r`n`r`nDelete the temporary installer from your Downloads folder?",
+                            'Clean Up Downloads',
+                            [System.Windows.MessageBoxButton]::YesNo,
+                            [System.Windows.MessageBoxImage]::Question
+                        )
+                        if ($delRes -eq [System.Windows.MessageBoxResult]::Yes) {
+                            Start-ProcessNoWindow -FilePath 'cmd.exe' -Arguments "/c timeout /t 2 /nobreak >nul & del /f /q `"$exeNow`""
+                        }
+                    }
+                } catch {}
             }
         }
     })
@@ -1172,13 +1364,14 @@ function Show-WpfGui {
 
     function Start-BackgroundAction([string]$Label, [string]$CommandName, [hashtable]$Params = @{}) {
         if ($null -ne $script:ActiveAsync) { return }
+        $script:CurrentCommand = $CommandName
         Set-UiBusy $true "$Label..." 10
         $script:LogQueue.Enqueue("--- $Label ---")
 
         $iss = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
         $exportFuncs = @(
             'Write-Log', 'Ensure-Directory', 'Start-ProcessNoWindow', 'Invoke-Download', 'Invoke-ProcessWaitNoWindow', 'Copy-TreeSafe',
-            'Get-ExeSemVer', 'Install-LatestMuelle',
+            'Get-ExeSemVer', 'Register-QNotchApp', 'Get-AppInstallStatus', 'Install-LatestMuelle',
             'Install-LatestOfficialQNotch', 'Ensure-SuiteAssetsAndConfigs', 'Register-DesktopTasks',
             'Set-BackupTask', 'Get-DetectedCloudDrives', 'Save-BackupChoice', 'Invoke-Backup',
             'Invoke-Restart', 'Invoke-Setup', 'Invoke-Update', 'Invoke-Uninstall'
@@ -1187,7 +1380,7 @@ function Show-WpfGui {
             $fn = Get-Item ("Function:\" + $fnName)
             $iss.Commands.Add((New-Object System.Management.Automation.Runspaces.SessionStateFunctionEntry($fn.Name, $fn.Definition)))
         }
-        $exportVars = @('InstallDir', 'ScriptDir', 'ManagerScript', 'BackupConfigPath', 'LocalBackupDir', 'RepoOwner', 'RepoName', 'DefaultOffsetDips', 'EmbeddedConfigsBase64')
+        $exportVars = @('InstallDir', 'ScriptDir', 'ManagerScript', 'BackupConfigPath', 'LocalBackupDir', 'RepoOwner', 'RepoName', 'DefaultOffsetDips', 'EmbeddedConfigsBase64', 'QNotchDir', 'QNotchExe', 'SetupExePath', 'IconPath')
         foreach ($varName in $exportVars) {
             $val = Get-Variable -Name $varName -Scope Script -ValueOnly
             $iss.Variables.Add((New-Object System.Management.Automation.Runspaces.SessionStateVariableEntry($varName, $val, $null)))
@@ -1212,7 +1405,6 @@ function Show-WpfGui {
 
     $buttons[0].Add_Click({
         try {
-            Show-ConfigureBackupDialog $win
             Start-BackgroundAction 'First-Time Install & Setup' 'Invoke-Setup' @{ SkipBackupConfig = $true }
         } catch { Write-Log ('ERROR: ' + $_.Exception.Message) }
     })
@@ -1242,6 +1434,7 @@ function Show-WpfGui {
         }
     })
 
+    Update-StatusBadges
     Write-Log 'DesktopUI Suite Manager ready.'
     [void]$win.ShowDialog()
 }
