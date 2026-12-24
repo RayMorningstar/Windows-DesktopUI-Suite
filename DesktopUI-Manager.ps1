@@ -1,4 +1,4 @@
-param(
+﻿param(
     [ValidateSet('', 'Setup', 'Restart', 'Update', 'ConfigureBackup', 'Backup', 'Uninstall', 'Offset', 'SyncAI')]
     [string]$Action = ''
 )
@@ -10,10 +10,21 @@ $InstallDir = 'C:\Tools\DesktopUI'
 $ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent ([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) }
 $ManagerScript = Join-Path $InstallDir 'DesktopUI-Manager.ps1'
 $BackupConfigPath = Join-Path $InstallDir 'backup-config.json'
+$VersionsPath = Join-Path $InstallDir 'installed-versions.json'
 $LocalBackupDir = Join-Path $InstallDir 'backups'
 $RepoOwner = 'RayMorningstar'
 $RepoName = 'Windows-DesktopUI-Suite'
 $DefaultOffsetDips = 28
+$script:LogQueue = $null
+
+function Write-Log([string]$Message, [switch]$Silent) {
+    if ($Silent) { return }
+    if ($null -ne $script:LogQueue) {
+        $script:LogQueue.Enqueue($Message)
+    } else {
+        Write-Host $Message
+    }
+}
 
 function Ensure-Directory([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) {
@@ -52,28 +63,74 @@ function Copy-TreeSafe([string]$Src, [string]$Dst) {
                         try { $inStream.CopyTo($outStream) } finally { $outStream.Dispose() }
                     } finally { $inStream.Dispose() }
                 } catch {
-                    Write-Warning ("Skipped locked file: " + $item.FullName)
+                    Write-Log ("Warning: skipped locked file " + $item.FullName)
                 }
             }
         }
     }
 }
 
+function Get-InstalledVersions {
+    $obj = [pscustomobject]@{ MuelleTag = ''; QNotchTag = '' }
+    if (Test-Path -LiteralPath $VersionsPath) {
+        try {
+            $parsed = Get-Content -LiteralPath $VersionsPath -Raw | ConvertFrom-Json
+            if ($parsed.MuelleTag) { $obj.MuelleTag = [string]$parsed.MuelleTag }
+            if ($parsed.QNotchTag) { $obj.QNotchTag = [string]$parsed.QNotchTag }
+        } catch {}
+    }
+    return $obj
+}
+
+function Save-InstalledVersions($Versions) {
+    Ensure-Directory $InstallDir
+    [ordered]@{
+        MuelleTag = [string]$Versions.MuelleTag
+        QNotchTag = [string]$Versions.QNotchTag
+    } | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $VersionsPath -Encoding UTF8
+}
+
 function Install-LatestMuelle {
-    $installer = Join-Path $env:TEMP 'Muelle-Setup.exe'
-    Write-Host 'Downloading latest Muelle...' -ForegroundColor Cyan
+    $muelleExe = Join-Path $env:LOCALAPPDATA 'Programs\Muelle\muelle.exe'
+    $versions = Get-InstalledVersions
+    $remoteTag = ''
+    $downloadUrl = 'https://github.com/crafter-station/Muelle/releases/latest/download/Muelle-Setup.exe'
+
+    Write-Log 'Checking latest Muelle release...'
     try {
-        curl.exe -fL --connect-timeout 15 --max-time 120 -A 'DesktopUI-Manager' -o $installer 'https://github.com/crafter-station/Muelle/releases/latest/download/Muelle-Setup.exe'
+        $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/crafter-station/Muelle/releases/latest' -Headers @{ 'User-Agent' = 'DesktopUI-Manager' } -TimeoutSec 20
+        if ($rel.tag_name) { $remoteTag = [string]$rel.tag_name }
+        $asset = $rel.assets | Where-Object { $_.name -eq 'Muelle-Setup.exe' } | Select-Object -First 1
+        if ($asset -and $asset.browser_download_url) { $downloadUrl = [string]$asset.browser_download_url }
+    } catch {
+        Write-Log ('Warning: could not query Muelle release API: ' + $_.Exception.Message)
+    }
+
+    if ($remoteTag -and (Test-Path -LiteralPath $muelleExe) -and ($versions.MuelleTag -eq $remoteTag)) {
+        Write-Log "Muelle ($remoteTag) is already up to date — skipping download."
+        return $false
+    }
+
+    $installer = Join-Path $env:TEMP 'Muelle-Setup.exe'
+    Write-Log ("Downloading Muelle" + ($(if ($remoteTag) { " ($remoteTag)" } else { '' })) + '...')
+    try {
+        curl.exe -fL --connect-timeout 15 --max-time 120 -A 'DesktopUI-Manager' -o $installer $downloadUrl
         if ($LASTEXITCODE -ne 0) { throw "Failed to download Muelle-Setup.exe (exit $LASTEXITCODE)" }
         $mb = [Math]::Round((Get-Item -LiteralPath $installer).Length / 1MB, 2)
-        Write-Host "Downloaded Muelle-Setup.exe ($mb MB). Installing silently..." -ForegroundColor Cyan
+        Write-Log "Downloaded Muelle-Setup.exe ($mb MB). Installing silently..."
         Stop-Process -Name muelle -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
         $proc = Start-Process -FilePath $installer -ArgumentList '/S' -PassThru
         if ($proc -and -not $proc.WaitForExit(60000)) {
-            Write-Warning 'Muelle installer exceeded 60s wait; continuing.'
+            Write-Log 'Warning: Muelle installer exceeded 60s wait; continuing.'
         }
-        Write-Host 'Muelle installed.' -ForegroundColor Green
+        if ($remoteTag) {
+            $versions = Get-InstalledVersions
+            $versions.MuelleTag = $remoteTag
+            Save-InstalledVersions $versions
+        }
+        Write-Log 'Muelle installed.'
+        return $true
     } finally {
         if (Test-Path -LiteralPath $installer) { Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue }
     }
@@ -81,31 +138,39 @@ function Install-LatestMuelle {
 
 function Install-LatestOfficialQNotch {
     $qnotchDir = Join-Path $InstallDir 'QNotch'
+    $qnotchExe = Join-Path $qnotchDir 'QNotch.exe'
     $verFile = Join-Path $qnotchDir 'version.txt'
+    $versions = Get-InstalledVersions
+
+    Write-Log 'Checking latest official QNotch release...'
+    $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/Somafet/qnotch/releases/latest' -Headers @{ 'User-Agent' = 'DesktopUI-Manager' } -TimeoutSec 20
+    $remoteTag = [string]$rel.tag_name
+    $asset = $rel.assets | Where-Object { $_.name -eq 'QNotch-self-contained.zip' } | Select-Object -First 1
+    if (-not $asset) { throw 'QNotch-self-contained.zip not found on latest Somafet/qnotch release.' }
+
+    if ($remoteTag -and (Test-Path -LiteralPath $qnotchExe) -and ($versions.QNotchTag -eq $remoteTag)) {
+        Write-Log "QNotch ($remoteTag) is already up to date — skipping download."
+        return $false
+    }
+
     $tmpZip = Join-Path $env:TEMP 'QNotch-self-contained.zip'
-    Write-Host 'Checking latest official QNotch release...' -ForegroundColor Cyan
     try {
-        $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/Somafet/qnotch/releases/latest' -Headers @{ 'User-Agent' = 'DesktopUI-Manager' } -TimeoutSec 20
-        $asset = $rel.assets | Where-Object { $_.name -eq 'QNotch-self-contained.zip' } | Select-Object -First 1
-        if (-not $asset) { throw 'QNotch-self-contained.zip not found on latest Somafet/qnotch release.' }
-        $remoteTag = $rel.tag_name.ToString() + '-' + $asset.id.ToString()
-        $localTag = if (Test-Path -LiteralPath $verFile) { (Get-Content -LiteralPath $verFile -Raw).Trim() } else { '' }
-        if ($remoteTag -eq $localTag -and (Test-Path -LiteralPath (Join-Path $qnotchDir 'QNotch.exe'))) {
-            Write-Host "QNotch is already up to date ($localTag)." -ForegroundColor Green
-            return
-        }
-        Write-Host "Downloading official QNotch ($remoteTag)..." -ForegroundColor Cyan
+        Write-Log "Downloading official QNotch ($remoteTag)..."
         curl.exe -fL --connect-timeout 15 --max-time 120 -A 'DesktopUI-Manager' -o $tmpZip $asset.browser_download_url
         if ($LASTEXITCODE -ne 0) { throw "Failed to download QNotch-self-contained.zip (exit $LASTEXITCODE)" }
         $mb = [Math]::Round((Get-Item -LiteralPath $tmpZip).Length / 1MB, 2)
-        Write-Host "Downloaded QNotch-self-contained.zip ($mb MB). Extracting..." -ForegroundColor Cyan
+        Write-Log "Downloaded QNotch-self-contained.zip ($mb MB). Extracting..."
         Stop-Process -Name QNotch -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
         Ensure-Directory $qnotchDir
         tar.exe -xf $tmpZip -C $qnotchDir
         if ($LASTEXITCODE -ne 0) { throw "tar.exe extraction failed (exit $LASTEXITCODE)" }
-        Set-Content -LiteralPath $verFile -Value $remoteTag -Encoding ASCII
-        Write-Host "QNotch updated to $remoteTag." -ForegroundColor Green
+        Set-Content -LiteralPath $verFile -Value ($remoteTag + '-' + $asset.id.ToString()) -Encoding ASCII
+        $versions = Get-InstalledVersions
+        $versions.QNotchTag = $remoteTag
+        Save-InstalledVersions $versions
+        Write-Log "QNotch updated to $remoteTag."
+        return $true
     } finally {
         if (Test-Path -LiteralPath $tmpZip) { Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue }
     }
@@ -127,7 +192,7 @@ function Ensure-SuiteAssetsAndConfigs {
     }
 
     if (-not (Test-Path -LiteralPath $ManagerScript) -or -not (Test-Path -LiteralPath $targetConfigs)) {
-        Write-Host "Downloading configs and DesktopUI-Manager.ps1 from $RepoOwner/$RepoName..." -ForegroundColor Cyan
+        Write-Log "Downloading configs and DesktopUI-Manager.ps1 from $RepoOwner/$RepoName..."
         $archiveZip = Join-Path $env:TEMP 'DesktopUI-Suite-main.zip'
         $extractDir = Join-Path $env:TEMP 'DesktopUI-Suite-extract'
         try {
@@ -158,12 +223,12 @@ function Ensure-SuiteAssetsAndConfigs {
 
     $qSrc = Join-Path $targetConfigs 'QNotch'
     if (Test-Path -LiteralPath $qSrc) { Copy-TreeSafe $qSrc (Join-Path $env:APPDATA 'QNotch') }
+    Write-Log 'Sanitized configs applied.'
 }
 
 function Register-DesktopTasks {
     $userId = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 
-    # Startup shortcut for Offset watcher (conhost --headless prevents console flash)
     $startupDir = [Environment]::GetFolderPath('Startup')
     $lnkPath = Join-Path $startupDir 'QNotch-Offset.lnk'
     $shell = New-Object -ComObject WScript.Shell
@@ -174,7 +239,6 @@ function Register-DesktopTasks {
     $sc.WindowStyle = 7
     $sc.Save()
 
-    # Silent logon task for AI launch sync (conhost --headless prevents console flash)
     Unregister-ScheduledTask -TaskName 'SyncMuelleOnAntigravity' -Confirm:$false -ErrorAction SilentlyContinue
     $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ManagerScript`" -Action SyncAI"
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $userId
@@ -183,12 +247,13 @@ function Register-DesktopTasks {
     Register-ScheduledTask -TaskName 'SyncDesktopUIOnAILaunch' -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
         -Description 'Waits for any desktop AI client launch at logon and restarts Muelle + QNotch.' -Force | Out-Null
 
-    # Silent logon task to start Muelle, QNotch, and Offset watcher at user logon
     $startAction = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ManagerScript`" -Action Restart"
     $startTrigger = New-ScheduledTaskTrigger -AtLogOn -User $userId
     $startSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     Register-ScheduledTask -TaskName 'StartDesktopUIOnLogon' -Action $startAction -Trigger $startTrigger -Settings $startSettings -Principal $principal `
         -Description 'Silently launches Muelle, QNotch, and the 28px Offset watcher at user logon.' -Force | Out-Null
+
+    Write-Log 'Registered silent logon tasks (StartDesktopUIOnLogon, SyncDesktopUIOnAILaunch, QNotch-Offset).'
 }
 
 function Set-BackupTask([bool]$Enable) {
@@ -241,8 +306,19 @@ function Get-DetectedCloudDrives {
     return $found
 }
 
-function Invoke-ConfigureBackup {
+function Save-BackupChoice([bool]$Enabled, [string]$Mode, [string[]]$Targets) {
     Ensure-Directory $InstallDir
+    $cfg = [ordered]@{ Enabled = $Enabled; Mode = $Mode; Targets = @($Targets | Select-Object -Unique) }
+    $cfg | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $BackupConfigPath -Encoding UTF8
+    Set-BackupTask -Enable $Enabled
+    if ($Enabled) {
+        Write-Log ("Backups ENABLED ($Mode): " + ($cfg.Targets -join '; '))
+    } else {
+        Write-Log 'Backups DISABLED and scheduled task removed.'
+    }
+}
+
+function Invoke-ConfigureBackupCli {
     $drives = Get-DetectedCloudDrives
     Write-Host ''
     Write-Host '=== DesktopUI Cloud Backup Configuration ===' -ForegroundColor Cyan
@@ -259,7 +335,7 @@ function Invoke-ConfigureBackup {
     Write-Host ("  [$localOpt] Local folder only ($LocalBackupDir)")
     Write-Host ("  [$disableOpt] Disable backups")
     Write-Host ''
-    $raw = Read-Host 'Select option(s) (comma-separated for multiple, e.g. 1,2)'
+    $raw = Read-Host 'Select option(s) (comma-separated, e.g. 1,2)'
 
     $selected = New-Object System.Collections.Generic.List[string]
     $mode = 'disabled'
@@ -282,25 +358,17 @@ function Invoke-ConfigureBackup {
         if ($selected.Count -gt 0) { $enabled = $true; $mode = 'selected' }
     }
 
-    $cfg = [ordered]@{ Enabled = $enabled; Mode = $mode; Targets = @($selected | Select-Object -Unique) }
-    $cfg | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $BackupConfigPath -Encoding UTF8
-    Set-BackupTask -Enable $enabled
-
-    if ($enabled) {
-        Write-Host ("Backups ENABLED ($mode): " + ($cfg.Targets -join '; ')) -ForegroundColor Green
-    } else {
-        Write-Host 'Backups DISABLED and scheduled task removed.' -ForegroundColor Yellow
-    }
+    Save-BackupChoice -Enabled $enabled -Mode $mode -Targets $selected.ToArray()
 }
 
 function Invoke-Backup {
     if (-not (Test-Path -LiteralPath $BackupConfigPath)) {
-        Write-Host 'backup-config.json not found. Run Configure Backup first.' -ForegroundColor Yellow
+        Write-Log 'backup-config.json not found. Run Configure Cloud Backup first.'
         return
     }
     $cfg = Get-Content -LiteralPath $BackupConfigPath -Raw | ConvertFrom-Json
     if (-not $cfg.Enabled -or -not $cfg.Targets -or $cfg.Targets.Count -eq 0) {
-        Write-Host 'Backups are disabled in backup-config.json.' -ForegroundColor Yellow
+        Write-Log 'Backups are disabled in backup-config.json.'
         return
     }
 
@@ -322,7 +390,7 @@ function Invoke-Backup {
         $scriptsDst = Join-Path $tempRoot 'DesktopUI'
         Ensure-Directory $scriptsDst
         Get-ChildItem -LiteralPath $InstallDir -Force | Where-Object {
-            $_.Name -notin @('QNotch', 'backups', '.git', 'qnotch-fork', 'backup-config.json', '.tokenade')
+            $_.Name -notin @('QNotch', 'backups', '.git', 'qnotch-fork', 'backup-config.json', 'installed-versions.json', '.tokenade')
         } | ForEach-Object {
             $dstItem = Join-Path $scriptsDst $_.Name
             if ($_.PSIsContainer) { Copy-TreeSafe $_.FullName $dstItem }
@@ -337,7 +405,7 @@ function Invoke-Backup {
             Ensure-Directory $targetDir
             $destZip = Join-Path $targetDir $zipName
             Copy-Item -LiteralPath $tempZip -Destination $destZip -Force
-            Write-Host "Created backup: $destZip" -ForegroundColor Green
+            Write-Log "Created backup: $destZip"
 
             $existing = Get-ChildItem -LiteralPath $targetDir -Filter 'DesktopUI-Backup-*.zip' -File | Sort-Object LastWriteTime -Descending
             foreach ($old in ($existing | Select-Object -Skip 5)) {
@@ -367,31 +435,38 @@ function Invoke-Restart {
     if (Test-Path -LiteralPath $ManagerScript) {
         Start-ProcessNoWindow -FilePath 'powershell.exe' -Arguments "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ManagerScript`" -Action Offset" -WorkingDirectory $InstallDir
     }
-    if (-not $Silent) {
-        Write-Host 'Muelle, QNotch, and Offset watcher restarted.' -ForegroundColor Green
-    }
+    Write-Log 'Muelle, QNotch, and Offset watcher restarted.' -Silent:$Silent
 }
 
 function Invoke-Setup {
+    param([switch]$SkipBackupConfig)
+
     Ensure-SuiteAssetsAndConfigs
-    Write-Host 'Installing Dynamic Theme & Voidtools Everything...' -ForegroundColor Cyan
+    Write-Log 'Installing Dynamic Theme & Voidtools Everything via winget...'
     winget install --id 9NBLGGH1ZBKW -e --accept-package-agreements --accept-source-agreements
     winget install --id voidtools.Everything -e --accept-package-agreements --accept-source-agreements
-    Install-LatestMuelle
-    Install-LatestOfficialQNotch
+    [void](Install-LatestMuelle)
+    [void](Install-LatestOfficialQNotch)
     Register-DesktopTasks
-    Invoke-ConfigureBackup
+    if (-not $SkipBackupConfig) {
+        Invoke-ConfigureBackupCli
+    }
     Invoke-Restart
+    Write-Log 'First-time setup complete!'
 }
 
 function Invoke-Update {
-    Install-LatestMuelle
-    Install-LatestOfficialQNotch
-    Invoke-Restart
+    $mUpdated = Install-LatestMuelle
+    $qUpdated = Install-LatestOfficialQNotch
+    if ($mUpdated -or $qUpdated) {
+        Invoke-Restart
+    } else {
+        Write-Log 'Both Muelle and QNotch are already up to date — no restart needed.'
+    }
 }
 
 function Invoke-Uninstall {
-    Write-Host 'Stopping DesktopUI processes and removing scheduled tasks...' -ForegroundColor Yellow
+    Write-Log 'Stopping DesktopUI processes and removing scheduled tasks...'
     Stop-Process -Name QNotch -Force -ErrorAction SilentlyContinue
     Stop-Process -Name muelle -Force -ErrorAction SilentlyContinue
     Get-CimInstance Win32_Process | Where-Object {
@@ -410,15 +485,16 @@ function Invoke-Uninstall {
     }
     $qDir = Join-Path $InstallDir 'QNotch'
     if (Test-Path -LiteralPath $qDir) { Remove-Item -LiteralPath $qDir -Recurse -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $VersionsPath) { Remove-Item -LiteralPath $VersionsPath -Force -ErrorAction SilentlyContinue }
 
     winget uninstall --id 9NBLGGH1ZBKW -e --accept-source-agreements
     winget uninstall --id voidtools.Everything -e --accept-source-agreements
 
-    Write-Host 'Restoring Windows Explorer taskbar...' -ForegroundColor Cyan
+    Write-Log 'Restoring Windows Explorer taskbar...'
     Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
     Start-Process -FilePath 'explorer.exe'
-    Write-Host 'Uninstall complete and stock Windows restored.' -ForegroundColor Green
+    Write-Log 'Uninstall complete and stock Windows restored.'
 }
 
 function Invoke-OffsetWatcher {
@@ -712,42 +788,301 @@ function Invoke-SyncAIWatcher {
     }
 }
 
-function Show-InteractiveMenu {
-    while ($true) {
-        Write-Host ''
-        Write-Host '============================================' -ForegroundColor Cyan
-        Write-Host '       Windows DesktopUI Suite Manager      ' -ForegroundColor Cyan
-        Write-Host '============================================' -ForegroundColor Cyan
-        Write-Host '  1. First-Time Install & Setup'
-        Write-Host '  2. Restart Muelle & QNotch'
-        Write-Host '  3. Update Muelle & QNotch Now'
-        Write-Host '  4. Configure Cloud Backup'
-        Write-Host '  5. Run Backup Now'
-        Write-Host '  6. Uninstall & Restore Stock Windows'
-        Write-Host '  0. Exit'
-        Write-Host ''
-        $choice = (Read-Host 'Select an option [0-6]').Trim()
-        switch ($choice) {
-            '1' { Invoke-Setup }
-            '2' { Invoke-Restart }
-            '3' { Invoke-Update }
-            '4' { Invoke-ConfigureBackup }
-            '5' { Invoke-Backup }
-            '6' { Invoke-Uninstall }
-            '0' { return }
-            default { Write-Host 'Invalid choice.' -ForegroundColor Red }
-        }
+function Show-ConfigureBackupDialog([System.Windows.Window]$Owner) {
+    $drives = Get-DetectedCloudDrives
+    [xml]$dlgXaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Configure Cloud Backup" Width="460" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Background="#18181B" Foreground="#F4F4F5" FontFamily="Segoe UI">
+    <Border Padding="20">
+        <StackPanel>
+            <TextBlock Text="Select Cloud Backup Destinations" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,4"/>
+            <TextBlock Text="Retains the 5 newest timestamped .zip snapshots per target." FontSize="12" Foreground="#A1A1AA" Margin="0,0,0,14"/>
+            <StackPanel x:Name="OptionsPanel" Margin="0,0,0,16"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="CancelBtn" Content="Cancel" Width="90" Height="32" Margin="0,0,8,0"
+                        Background="#27272A" Foreground="#F4F4F5" BorderBrush="#3F3F46"/>
+                <Button x:Name="SaveBtn" Content="Save" Width="90" Height="32"
+                        Background="#3B82F6" Foreground="#FFFFFF" BorderThickness="0" FontWeight="SemiBold"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>
+"@
+    $dlg = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $dlgXaml))
+    $dlg.Owner = $Owner
+    $panel = $dlg.FindName('OptionsPanel')
+
+    $driveChecks = New-Object System.Collections.Generic.List[object]
+    foreach ($d in $drives) {
+        $cb = New-Object System.Windows.Controls.CheckBox
+        $cb.Content = "$($d.Label)  ($($d.Path))"
+        $cb.Tag = Join-Path $d.Path 'DesktopUI-Backups'
+        $cb.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString('#F4F4F5')
+        $cb.Margin = '0,4,0,4'
+        $cb.IsChecked = $true
+        [void]$panel.Children.Add($cb)
+        $driveChecks.Add($cb)
     }
+
+    $localCb = New-Object System.Windows.Controls.CheckBox
+    $localCb.Content = "Local folder ($LocalBackupDir)"
+    $localCb.Tag = $LocalBackupDir
+    $localCb.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString('#F4F4F5')
+    $localCb.Margin = '0,8,0,4'
+    $localCb.IsChecked = ($drives.Count -eq 0)
+    [void]$panel.Children.Add($localCb)
+
+    $disableCb = New-Object System.Windows.Controls.CheckBox
+    $disableCb.Content = 'Disable backups'
+    $disableCb.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString('#F87171')
+    $disableCb.Margin = '0,8,0,4'
+    [void]$panel.Children.Add($disableCb)
+
+    $disableCb.Add_Checked({
+        foreach ($c in $driveChecks) { $c.IsChecked = $false; $c.IsEnabled = $false }
+        $localCb.IsChecked = $false; $localCb.IsEnabled = $false
+    })
+    $disableCb.Add_Unchecked({
+        foreach ($c in $driveChecks) { $c.IsEnabled = $true }
+        $localCb.IsEnabled = $true
+    })
+
+    $dlg.FindName('CancelBtn').Add_Click({ $dlg.DialogResult = $false; $dlg.Close() })
+    $dlg.FindName('SaveBtn').Add_Click({
+        if ($disableCb.IsChecked) {
+            Save-BackupChoice -Enabled $false -Mode 'disabled' -Targets @()
+        } else {
+            $targets = New-Object System.Collections.Generic.List[string]
+            foreach ($c in $driveChecks) { if ($c.IsChecked) { $targets.Add([string]$c.Tag) } }
+            if ($localCb.IsChecked) { $targets.Add([string]$localCb.Tag) }
+            if ($targets.Count -eq 0) {
+                Save-BackupChoice -Enabled $false -Mode 'disabled' -Targets @()
+            } else {
+                $mode = if ($targets.Count -eq 1 -and $targets[0] -eq $LocalBackupDir) { 'local' } else { 'selected' }
+                Save-BackupChoice -Enabled $true -Mode $mode -Targets $targets.ToArray()
+            }
+        }
+        $dlg.DialogResult = $true
+        $dlg.Close()
+    })
+
+    [void]$dlg.ShowDialog()
+}
+
+function Show-WpfGui {
+    Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+
+    $script:LogQueue = New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]'
+
+    [xml]$xaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DesktopUI Suite Manager" Width="580" Height="560"
+        WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize"
+        Background="#18181B" Foreground="#F4F4F5" FontFamily="Segoe UI">
+    <Window.Resources>
+        <Style x:Key="MenuBtn" TargetType="Button">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Background" Value="#27272A"/>
+            <Setter Property="Foreground" Value="#F4F4F5"/>
+            <Setter Property="BorderBrush" Value="#3F3F46"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#3F3F46"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Bd" Property="Opacity" Value="0.45"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,14">
+            <TextBlock Text="Windows DesktopUI Suite" FontSize="20" FontWeight="Bold" Foreground="#F4F4F5"/>
+            <TextBlock Text="Muelle + Official QNotch + Dynamic Theme + Everything" FontSize="12" Foreground="#A1A1AA" Margin="0,2,0,0"/>
+        </StackPanel>
+
+        <StackPanel Grid.Row="1">
+            <Button x:Name="BtnSetup" Style="{StaticResource MenuBtn}" Background="#2563EB" BorderBrush="#3B82F6"
+                    Content="1.  First-Time Install &amp; Setup"/>
+            <Button x:Name="BtnRestart" Style="{StaticResource MenuBtn}"
+                    Content="2.  Restart Muelle &amp; QNotch"/>
+            <Button x:Name="BtnUpdate" Style="{StaticResource MenuBtn}"
+                    Content="3.  Update Muelle &amp; QNotch Now"/>
+            <Button x:Name="BtnConfigBackup" Style="{StaticResource MenuBtn}"
+                    Content="4.  Configure Cloud Backup"/>
+            <Button x:Name="BtnBackup" Style="{StaticResource MenuBtn}"
+                    Content="5.  Run Backup Now"/>
+            <Button x:Name="BtnUninstall" Style="{StaticResource MenuBtn}" Foreground="#FCA5A5" BorderBrush="#7F1D1D"
+                    Content="6.  Uninstall &amp; Restore Stock Windows"/>
+        </StackPanel>
+
+        <Border Grid.Row="2" Background="#09090B" BorderBrush="#27272A" BorderThickness="1" CornerRadius="8" Padding="8" Margin="0,6,0,8">
+            <TextBox x:Name="LogBox" IsReadOnly="True" Background="Transparent" Foreground="#D4D4D8" BorderThickness="0"
+                     FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/>
+        </Border>
+
+        <TextBlock x:Name="StatusText" Grid.Row="3" Text="Ready." FontSize="11.5" Foreground="#A1A1AA"/>
+    </Grid>
+</Window>
+"@
+
+    $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+    $logBox = $win.FindName('LogBox')
+    $statusText = $win.FindName('StatusText')
+    $buttons = @(
+        $win.FindName('BtnSetup'),
+        $win.FindName('BtnRestart'),
+        $win.FindName('BtnUpdate'),
+        $win.FindName('BtnConfigBackup'),
+        $win.FindName('BtnBackup'),
+        $win.FindName('BtnUninstall')
+    )
+
+    $script:ActivePs = $null
+    $script:ActiveAsync = $null
+    $script:ActiveRunspace = $null
+
+    function Set-UiBusy([bool]$Busy, [string]$Status) {
+        foreach ($b in $buttons) { $b.IsEnabled = -not $Busy }
+        $statusText.Text = $Status
+    }
+
+    $timer = New-Object System.Windows.Threading.DispatcherTimer
+    $timer.Interval = [TimeSpan]::FromMilliseconds(100)
+    $timer.Add_Tick({
+        $msg = ''
+        while ($script:LogQueue.TryDequeue([ref]$msg)) {
+            if ($logBox.Text.Length -gt 0) { $logBox.AppendText("`r`n") }
+            $logBox.AppendText($msg)
+            $logBox.ScrollToEnd()
+        }
+        if ($null -ne $script:ActiveAsync -and $script:ActiveAsync.IsCompleted) {
+            try {
+                [void]$script:ActivePs.EndInvoke($script:ActiveAsync)
+                if ($script:ActivePs.Streams.Error.Count -gt 0) {
+                    foreach ($err in $script:ActivePs.Streams.Error) {
+                        $script:LogQueue.Enqueue('ERROR: ' + $err.ToString())
+                    }
+                    Set-UiBusy $false 'Completed with errors.'
+                } else {
+                    Set-UiBusy $false 'Ready.'
+                }
+            } catch {
+                $script:LogQueue.Enqueue('ERROR: ' + $_.Exception.Message)
+                Set-UiBusy $false 'Failed.'
+            } finally {
+                $script:ActivePs.Dispose()
+                $script:ActiveRunspace.Dispose()
+                $script:ActivePs = $null
+                $script:ActiveAsync = $null
+                $script:ActiveRunspace = $null
+            }
+        }
+    })
+    $timer.Start()
+
+    function Start-BackgroundAction([string]$Label, [string]$CommandName, [hashtable]$Params = @{}) {
+        if ($null -ne $script:ActiveAsync) { return }
+        Set-UiBusy $true "Running: $Label..."
+        Write-Log "--- $Label ---"
+
+        $iss = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+        $exportFuncs = @(
+            'Write-Log', 'Ensure-Directory', 'Start-ProcessNoWindow', 'Copy-TreeSafe',
+            'Get-InstalledVersions', 'Save-InstalledVersions', 'Install-LatestMuelle',
+            'Install-LatestOfficialQNotch', 'Ensure-SuiteAssetsAndConfigs', 'Register-DesktopTasks',
+            'Set-BackupTask', 'Get-DetectedCloudDrives', 'Save-BackupChoice', 'Invoke-Backup',
+            'Invoke-Restart', 'Invoke-Setup', 'Invoke-Update', 'Invoke-Uninstall'
+        )
+        foreach ($fnName in $exportFuncs) {
+            $fn = Get-Item ("Function:\" + $fnName)
+            $iss.Commands.Add((New-Object System.Management.Automation.Runspaces.SessionStateFunctionEntry($fn.Name, $fn.Definition)))
+        }
+        foreach ($varName in @('InstallDir', 'ScriptDir', 'ManagerScript', 'BackupConfigPath', 'VersionsPath', 'LocalBackupDir', 'RepoOwner', 'RepoName', 'DefaultOffsetDips')) {
+            $val = Get-Variable -Name $varName -ValueOnly
+            $iss.Variables.Add((New-Object System.Management.Automation.Runspaces.SessionStateVariableEntry($varName, $val, $null)))
+        }
+        $iss.Variables.Add((New-Object System.Management.Automation.Runspaces.SessionStateVariableEntry('LogQueue', $script:LogQueue, $null)))
+
+        $rs = [runspacefactory]::CreateRunspace($iss)
+        $rs.ApartmentState = 'STA'
+        $rs.Open()
+        $ps = [powershell]::Create()
+        $ps.Runspace = $rs
+        [void]$ps.AddScript('$ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"; $script:LogQueue = $LogQueue').AddStatement()
+        [void]$ps.AddCommand($CommandName)
+        foreach ($kv in $Params.GetEnumerator()) { [void]$ps.AddParameter($kv.Key, $kv.Value) }
+
+        $script:ActiveRunspace = $rs
+        $script:ActivePs = $ps
+        $script:ActiveAsync = $ps.BeginInvoke()
+    }
+
+    $buttons[0].Add_Click({
+        Show-ConfigureBackupDialog $win
+        Start-BackgroundAction 'First-Time Install & Setup' 'Invoke-Setup' @{ SkipBackupConfig = $true }
+    })
+    $buttons[1].Add_Click({ Start-BackgroundAction 'Restart Muelle & QNotch' 'Invoke-Restart' })
+    $buttons[2].Add_Click({ Start-BackgroundAction 'Update Muelle & QNotch' 'Invoke-Update' })
+    $buttons[3].Add_Click({ Show-ConfigureBackupDialog $win })
+    $buttons[4].Add_Click({ Start-BackgroundAction 'Run Backup' 'Invoke-Backup' })
+    $buttons[5].Add_Click({
+        $res = [System.Windows.MessageBox]::Show(
+            $win,
+            'Uninstall Muelle, QNotch, Dynamic Theme, and Everything, remove scheduled tasks, and restore the native Windows taskbar?',
+            'Confirm Uninstall',
+            [System.Windows.MessageBoxButton]::YesNo,
+            [System.Windows.MessageBoxImage]::Warning
+        )
+        if ($res -eq [System.Windows.MessageBoxResult]::Yes) {
+            Start-BackgroundAction 'Uninstall & Restore Stock Windows' 'Invoke-Uninstall'
+        }
+    })
+
+    $win.Add_Closing({
+        $timer.Stop()
+        if ($null -ne $script:ActivePs) {
+            try { $script:ActivePs.Stop(); $script:ActivePs.Dispose(); $script:ActiveRunspace.Dispose() } catch {}
+        }
+    })
+
+    Write-Log 'DesktopUI Suite Manager ready.'
+    [void]$win.ShowDialog()
 }
 
 switch ($Action) {
     'Setup'           { Invoke-Setup }
     'Restart'         { Invoke-Restart }
     'Update'          { Invoke-Update }
-    'ConfigureBackup' { Invoke-ConfigureBackup }
+    'ConfigureBackup' { Invoke-ConfigureBackupCli }
     'Backup'          { Invoke-Backup }
     'Uninstall'       { Invoke-Uninstall }
     'Offset'          { Invoke-OffsetWatcher }
     'SyncAI'          { Invoke-SyncAIWatcher }
-    default           { Show-InteractiveMenu }
+    default           { Show-WpfGui }
 }

@@ -22,7 +22,7 @@ jobs:
           Install-Module -Name ps2exe -Force -Scope CurrentUser
           New-Item -ItemType Directory -Path dist\suite -Force | Out-Null
           Invoke-ps2exe -InputFile 'DesktopUI-Manager.ps1' -OutputFile 'dist\DesktopUI-Setup.exe' `
-            -Title 'Windows DesktopUI Suite' -Product 'Windows DesktopUI Suite' -Version '1.0.0.0'
+            -noConsole -STA -Title 'Windows DesktopUI Suite' -Product 'Windows DesktopUI Suite' -Version '1.0.0.0'
           Copy-Item 'dist\DesktopUI-Setup.exe' -Destination 'dist\suite\DesktopUI-Setup.exe' -Force
           if (Test-Path 'configs') {
             Copy-Item 'configs' -Destination 'dist\suite\configs' -Recurse -Force
