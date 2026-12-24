@@ -1025,23 +1025,36 @@ function Show-WpfGui {
         Foreground="#F8FAFC" FontFamily="Segoe UI Variable, Segoe UI">
     <Window.Resources>
         <Style x:Key="TrafficBtn" TargetType="Button">
-            <Setter Property="Width" Value="14"/>
-            <Setter Property="Height" Value="14"/>
-            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Width" Value="16"/>
+            <Setter Property="Height" Value="16"/>
+            <Setter Property="Margin" Value="4,0"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Dot" Background="{TemplateBinding Background}" CornerRadius="7">
-                            <TextBlock x:Name="Sym" Text="{TemplateBinding Content}" FontSize="10" FontWeight="Bold"
-                                       Foreground="#CC0F172A" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                       Margin="0,-1,0,0" Visibility="Collapsed"/>
+                        <Border x:Name="Dot" Background="{TemplateBinding Background}" CornerRadius="8"
+                                BorderBrush="#22FFFFFF" BorderThickness="0.8" RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform ScaleX="1" ScaleY="1"/>
+                            </Border.RenderTransform>
+                            <ContentPresenter x:Name="IconHost" Width="9" Height="9" HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" Opacity="0"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Sym" Property="Visibility" Value="Visible"/>
-                                <Setter TargetName="Dot" Property="Opacity" Value="0.9"/>
+                                <Setter TargetName="IconHost" Property="Opacity" Value="1"/>
+                                <Setter TargetName="Dot" Property="BorderBrush" Value="#66FFFFFF"/>
+                                <Setter TargetName="Dot" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="1.15" ScaleY="1.15"/>
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter TargetName="Dot" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect Color="#FFFFFF" ShadowDepth="0" BlurRadius="8" Opacity="0.35"/>
+                                    </Setter.Value>
+                                </Setter>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -1147,9 +1160,15 @@ function Show-WpfGui {
                         <TextBlock Text="DesktopUI Suite" FontSize="13.5" FontWeight="SemiBold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                        <Button x:Name="BtnMin" Style="{StaticResource TrafficBtn}" Background="#F59E0B" Content="-" ToolTip="Minimize"/>
-                        <Button x:Name="BtnMax" Style="{StaticResource TrafficBtn}" Background="#10B981" Content="+" ToolTip="Maximize / Restore"/>
-                        <Button x:Name="BtnClose" Style="{StaticResource TrafficBtn}" Background="#EF4444" Content="&#x00D7;" Margin="0" ToolTip="Close"/>
+                        <Button x:Name="BtnMin" Style="{StaticResource TrafficBtn}" Background="#F59E0B" ToolTip="Minimize">
+                            <Path Data="M 1.5,4.5 L 7.5,4.5" Stroke="#141820" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        </Button>
+                        <Button x:Name="BtnMax" Style="{StaticResource TrafficBtn}" Background="#10B981" ToolTip="Maximize / Restore">
+                            <Path Data="M 1,1 L 5,1 L 1,5 Z M 8,8 L 4,8 L 8,4 Z" Fill="#141820"/>
+                        </Button>
+                        <Button x:Name="BtnClose" Style="{StaticResource TrafficBtn}" Background="#EF4444" Margin="4,0,0,0" ToolTip="Close">
+                            <Path Data="M 1.8,1.8 L 7.2,7.2 M 7.2,1.8 L 1.8,7.2" Stroke="#141820" StrokeThickness="1.7" StrokeStartLineCap="Round"/>
+                        </Button>
                     </StackPanel>
                 </DockPanel>
             </Border>
