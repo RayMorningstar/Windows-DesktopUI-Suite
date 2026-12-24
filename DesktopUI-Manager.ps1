@@ -1,5 +1,5 @@
 ﻿param(
-    [ValidateSet('', 'Setup', 'Restart', 'Update', 'ConfigureBackup', 'Backup', 'Uninstall', 'Offset', 'SyncAI')]
+    [ValidateSet('', 'Setup', 'Restart', 'Update', 'ConfigureBackup', 'Backup', 'Uninstall', 'Offset', 'SyncAI', 'OpenQNotchSettings')]
     [string]$Action = ''
 )
 
@@ -157,8 +157,10 @@ function Register-QNotchApp([string]$VersionTag = '') {
     $qLnk = Join-Path $startMenuDir 'QNotch.lnk'
     $shell = New-Object -ComObject WScript.Shell
     $sc = $shell.CreateShortcut($qLnk)
-    $sc.TargetPath = $script:QNotchExe
-    $sc.WorkingDirectory = $script:QNotchDir
+    $sc.TargetPath = 'conhost.exe'
+    $sc.Arguments = "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script:ManagerScript`" -Action OpenQNotchSettings"
+    $sc.WorkingDirectory = $script:InstallDir
+    $sc.WindowStyle = 7
     $sc.IconLocation = "$script:QNotchExe,0"
     $sc.Save()
 
@@ -611,6 +613,23 @@ function Invoke-Uninstall {
     Start-Sleep -Seconds 1
     Start-Process -FilePath 'explorer.exe'
     Write-Log 'Uninstall complete and stock Windows restored.'
+}
+
+function Invoke-OpenQNotchSettings {
+    if (-not (Get-Process -Name 'QNotch' -ErrorAction SilentlyContinue)) {
+        if (Test-Path -LiteralPath $script:QNotchExe) {
+            Start-ProcessNoWindow -FilePath $script:QNotchExe -WorkingDirectory $script:QNotchDir
+            Start-Sleep -Seconds 2
+        }
+    }
+    Add-Type -AssemblyName System.Windows.Forms
+    [System.Windows.Forms.SendKeys]::SendWait('^+q')
+    Start-Sleep -Milliseconds 250
+    [System.Windows.Forms.SendKeys]::SendWait('^%f')
+    Start-Sleep -Milliseconds 150
+    [System.Windows.Forms.SendKeys]::SendWait('Settings')
+    Start-Sleep -Milliseconds 150
+    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
 }
 
 function Invoke-OffsetWatcher {
@@ -1344,11 +1363,13 @@ function Show-WpfGui {
                 try { Show-ConfigureBackupDialog $win } catch { Write-Log ('ERROR: ' + $_.Exception.Message) }
                 try {
                     $exeNow = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
-                    if ($exeNow -like '*DesktopUI-Setup.exe' -and $exeNow -match '\\Downloads\\') {
+                    $exeParent = (Split-Path -Path $exeNow -Parent).TrimEnd('\')
+                    if ($exeNow -like '*DesktopUI-Setup.exe' -and $exeParent -ne $script:InstallDir.TrimEnd('\')) {
+                        $parentName = Split-Path -Path $exeParent -Leaf
                         $delRes = [System.Windows.MessageBox]::Show(
                             $win,
-                            "Setup is complete and DesktopUI Suite has been installed to $script:InstallDir.`r`n`r`nDelete the temporary installer from your Downloads folder?",
-                            'Clean Up Downloads',
+                            "Setup complete! Would you like to remove the temporary installer from your $parentName folder?",
+                            'Clean Up Temporary Installer',
                             [System.Windows.MessageBoxButton]::YesNo,
                             [System.Windows.MessageBoxImage]::Question
                         )
@@ -1446,8 +1467,9 @@ switch ($Action) {
     'ConfigureBackup' { Invoke-ConfigureBackupCli }
     'Backup'          { Invoke-Backup }
     'Uninstall'       { Invoke-Uninstall }
-    'Offset'          { Invoke-OffsetWatcher }
-    'SyncAI'          { Invoke-SyncAIWatcher }
-    default           { Show-WpfGui }
+    'Offset'             { Invoke-OffsetWatcher }
+    'SyncAI'             { Invoke-SyncAIWatcher }
+    'OpenQNotchSettings' { Invoke-OpenQNotchSettings }
+    default              { Show-WpfGui }
 }
 
