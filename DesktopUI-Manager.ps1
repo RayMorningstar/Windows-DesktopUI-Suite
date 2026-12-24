@@ -45,6 +45,17 @@ function Start-ProcessNoWindow([string]$FilePath, [string]$Arguments = '', [stri
     [void][System.Diagnostics.Process]::Start($psi)
 }
 
+function Invoke-Download([string]$Url, [string]$OutFile) {
+    $p = Start-Process -FilePath 'curl.exe' -ArgumentList @(
+        '-sSfL', '--connect-timeout', '15', '--max-time', '120',
+        '-A', 'DesktopUI-Manager', '-o', $OutFile, $Url
+    ) -Wait -PassThru -NoNewWindow
+    if (-not $p -or $p.ExitCode -ne 0) {
+        $code = if ($p) { $p.ExitCode } else { -1 }
+        throw "Download failed (curl exit $code): $Url"
+    }
+}
+
 function Copy-TreeSafe([string]$Src, [string]$Dst) {
     if (-not (Test-Path -LiteralPath $Src)) { return }
     Ensure-Directory $Dst
@@ -114,8 +125,7 @@ function Install-LatestMuelle {
     $installer = Join-Path $env:TEMP 'Muelle-Setup.exe'
     Write-Log ("Downloading Muelle" + ($(if ($remoteTag) { " ($remoteTag)" } else { '' })) + '...')
     try {
-        curl.exe -fL --connect-timeout 15 --max-time 120 -A 'DesktopUI-Manager' -o $installer $downloadUrl
-        if ($LASTEXITCODE -ne 0) { throw "Failed to download Muelle-Setup.exe (exit $LASTEXITCODE)" }
+        Invoke-Download -Url $downloadUrl -OutFile $installer
         $mb = [Math]::Round((Get-Item -LiteralPath $installer).Length / 1MB, 2)
         Write-Log "Downloaded Muelle-Setup.exe ($mb MB). Installing silently..."
         Stop-Process -Name muelle -Force -ErrorAction SilentlyContinue
@@ -156,8 +166,7 @@ function Install-LatestOfficialQNotch {
     $tmpZip = Join-Path $env:TEMP 'QNotch-self-contained.zip'
     try {
         Write-Log "Downloading official QNotch ($remoteTag)..."
-        curl.exe -fL --connect-timeout 15 --max-time 120 -A 'DesktopUI-Manager' -o $tmpZip $asset.browser_download_url
-        if ($LASTEXITCODE -ne 0) { throw "Failed to download QNotch-self-contained.zip (exit $LASTEXITCODE)" }
+        Invoke-Download -Url $asset.browser_download_url -OutFile $tmpZip
         $mb = [Math]::Round((Get-Item -LiteralPath $tmpZip).Length / 1MB, 2)
         Write-Log "Downloaded QNotch-self-contained.zip ($mb MB). Extracting..."
         Stop-Process -Name QNotch -Force -ErrorAction SilentlyContinue
@@ -196,8 +205,7 @@ function Ensure-SuiteAssetsAndConfigs {
         $archiveZip = Join-Path $env:TEMP 'DesktopUI-Suite-main.zip'
         $extractDir = Join-Path $env:TEMP 'DesktopUI-Suite-extract'
         try {
-            curl.exe -fL --connect-timeout 15 --max-time 120 -A 'DesktopUI-Manager' -o $archiveZip "https://github.com/$RepoOwner/$RepoName/archive/refs/heads/main.zip"
-            if ($LASTEXITCODE -ne 0) { throw 'Could not download suite archive from GitHub.' }
+            Invoke-Download -Url "https://github.com/$RepoOwner/$RepoName/archive/refs/heads/main.zip" -OutFile $archiveZip
             if (Test-Path -LiteralPath $extractDir) { Remove-Item -LiteralPath $extractDir -Recurse -Force }
             Ensure-Directory $extractDir
             tar.exe -xf $archiveZip -C $extractDir
@@ -1013,7 +1021,7 @@ function Show-WpfGui {
 
         $iss = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
         $exportFuncs = @(
-            'Write-Log', 'Ensure-Directory', 'Start-ProcessNoWindow', 'Copy-TreeSafe',
+            'Write-Log', 'Ensure-Directory', 'Start-ProcessNoWindow', 'Invoke-Download', 'Copy-TreeSafe',
             'Get-InstalledVersions', 'Save-InstalledVersions', 'Install-LatestMuelle',
             'Install-LatestOfficialQNotch', 'Ensure-SuiteAssetsAndConfigs', 'Register-DesktopTasks',
             'Set-BackupTask', 'Get-DetectedCloudDrives', 'Save-BackupChoice', 'Invoke-Backup',
