@@ -4,6 +4,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 
 $InstallDir = 'C:\Tools\DesktopUI'
 $ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent ([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) }
@@ -62,11 +63,16 @@ function Install-LatestMuelle {
     $installer = Join-Path $env:TEMP 'Muelle-Setup.exe'
     Write-Host 'Downloading latest Muelle...' -ForegroundColor Cyan
     try {
-        curl.exe -fsSL -L -o $installer 'https://github.com/crafter-station/Muelle/releases/latest/download/Muelle-Setup.exe'
+        curl.exe -fL --connect-timeout 15 --max-time 120 -A 'DesktopUI-Manager' -o $installer 'https://github.com/crafter-station/Muelle/releases/latest/download/Muelle-Setup.exe'
         if ($LASTEXITCODE -ne 0) { throw "Failed to download Muelle-Setup.exe (exit $LASTEXITCODE)" }
+        $mb = [Math]::Round((Get-Item -LiteralPath $installer).Length / 1MB, 2)
+        Write-Host "Downloaded Muelle-Setup.exe ($mb MB). Installing silently..." -ForegroundColor Cyan
         Stop-Process -Name muelle -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
-        Start-Process -FilePath $installer -ArgumentList '/S' -Wait
+        $proc = Start-Process -FilePath $installer -ArgumentList '/S' -PassThru
+        if ($proc -and -not $proc.WaitForExit(60000)) {
+            Write-Warning 'Muelle installer exceeded 60s wait; continuing.'
+        }
         Write-Host 'Muelle installed.' -ForegroundColor Green
     } finally {
         if (Test-Path -LiteralPath $installer) { Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue }
@@ -79,7 +85,7 @@ function Install-LatestOfficialQNotch {
     $tmpZip = Join-Path $env:TEMP 'QNotch-self-contained.zip'
     Write-Host 'Checking latest official QNotch release...' -ForegroundColor Cyan
     try {
-        $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/Somafet/qnotch/releases/latest' -Headers @{ 'User-Agent' = 'DesktopUI-Manager' }
+        $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/Somafet/qnotch/releases/latest' -Headers @{ 'User-Agent' = 'DesktopUI-Manager' } -TimeoutSec 20
         $asset = $rel.assets | Where-Object { $_.name -eq 'QNotch-self-contained.zip' } | Select-Object -First 1
         if (-not $asset) { throw 'QNotch-self-contained.zip not found on latest Somafet/qnotch release.' }
         $remoteTag = $rel.tag_name.ToString() + '-' + $asset.id.ToString()
@@ -89,8 +95,10 @@ function Install-LatestOfficialQNotch {
             return
         }
         Write-Host "Downloading official QNotch ($remoteTag)..." -ForegroundColor Cyan
-        curl.exe -fsSL -L -o $tmpZip $asset.browser_download_url
+        curl.exe -fL --connect-timeout 15 --max-time 120 -A 'DesktopUI-Manager' -o $tmpZip $asset.browser_download_url
         if ($LASTEXITCODE -ne 0) { throw "Failed to download QNotch-self-contained.zip (exit $LASTEXITCODE)" }
+        $mb = [Math]::Round((Get-Item -LiteralPath $tmpZip).Length / 1MB, 2)
+        Write-Host "Downloaded QNotch-self-contained.zip ($mb MB). Extracting..." -ForegroundColor Cyan
         Stop-Process -Name QNotch -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
         Ensure-Directory $qnotchDir
@@ -123,7 +131,7 @@ function Ensure-SuiteAssetsAndConfigs {
         $archiveZip = Join-Path $env:TEMP 'DesktopUI-Suite-main.zip'
         $extractDir = Join-Path $env:TEMP 'DesktopUI-Suite-extract'
         try {
-            curl.exe -fsSL -L -o $archiveZip "https://github.com/$RepoOwner/$RepoName/archive/refs/heads/main.zip"
+            curl.exe -fL --connect-timeout 15 --max-time 120 -A 'DesktopUI-Manager' -o $archiveZip "https://github.com/$RepoOwner/$RepoName/archive/refs/heads/main.zip"
             if ($LASTEXITCODE -ne 0) { throw 'Could not download suite archive from GitHub.' }
             if (Test-Path -LiteralPath $extractDir) { Remove-Item -LiteralPath $extractDir -Recurse -Force }
             Ensure-Directory $extractDir
