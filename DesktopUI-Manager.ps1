@@ -174,6 +174,13 @@ function Register-DesktopTasks {
     $principal = New-ScheduledTaskPrincipal -UserId $userId -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName 'SyncDesktopUIOnAILaunch' -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
         -Description 'Waits for any desktop AI client launch at logon and restarts Muelle + QNotch.' -Force | Out-Null
+
+    # Silent logon task to start Muelle, QNotch, and Offset watcher at user logon
+    $startAction = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ManagerScript`" -Action Restart"
+    $startTrigger = New-ScheduledTaskTrigger -AtLogOn -User $userId
+    $startSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    Register-ScheduledTask -TaskName 'StartDesktopUIOnLogon' -Action $startAction -Trigger $startTrigger -Settings $startSettings -Principal $principal `
+        -Description 'Silently launches Muelle, QNotch, and the 28px Offset watcher at user logon.' -Force | Out-Null
 }
 
 function Set-BackupTask([bool]$Enable) {
@@ -383,6 +390,7 @@ function Invoke-Uninstall {
         $_.Name -eq 'powershell.exe' -and $_.ProcessId -ne $PID -and $_.CommandLine -like '*DesktopUI-Manager.ps1*'
     } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
+    Unregister-ScheduledTask -TaskName 'StartDesktopUIOnLogon' -Confirm:$false -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName 'SyncDesktopUIOnAILaunch' -Confirm:$false -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName 'BackupDesktopUIToCloud' -Confirm:$false -ErrorAction SilentlyContinue
     $lnkPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'QNotch-Offset.lnk'
