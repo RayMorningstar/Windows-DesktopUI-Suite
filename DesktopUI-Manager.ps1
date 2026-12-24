@@ -157,8 +157,13 @@ function Register-QNotchApp([string]$VersionTag = '') {
     $qLnk = Join-Path $startMenuDir 'QNotch.lnk'
     $shell = New-Object -ComObject WScript.Shell
     $sc = $shell.CreateShortcut($qLnk)
-    $sc.TargetPath = 'conhost.exe'
-    $sc.Arguments = "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script:ManagerScript`" -Action OpenQNotchSettings"
+    if (Test-Path -LiteralPath $script:SetupExePath) {
+        $sc.TargetPath = $script:SetupExePath
+        $sc.Arguments = '-Action OpenQNotchSettings'
+    } else {
+        $sc.TargetPath = 'conhost.exe'
+        $sc.Arguments = "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script:ManagerScript`" -Action OpenQNotchSettings"
+    }
     $sc.WorkingDirectory = $script:InstallDir
     $sc.WindowStyle = 7
     $sc.IconLocation = "$script:QNotchExe,0"
@@ -531,22 +536,30 @@ function Invoke-Restart {
 }
 
 function Invoke-Setup {
-    param([switch]$SkipBackupConfig)
+    param(
+        [switch]$SkipBackupConfig,
+        [switch]$OverwriteExistingMuelle,
+        [switch]$OverwriteExistingQNotch
+    )
 
     $status = Get-AppInstallStatus
-    Ensure-SuiteAssetsAndConfigs -ApplyMuelleConfig:(-not $status.Muelle) -ApplyQNotchConfig:(-not $status.QNotch)
+    $applyMuelle = (-not $status.Muelle) -or $OverwriteExistingMuelle
+    $applyQNotch = (-not $status.QNotch) -or $OverwriteExistingQNotch
+    Ensure-SuiteAssetsAndConfigs -ApplyMuelleConfig:$applyMuelle -ApplyQNotchConfig:$applyQNotch
 
     if (-not $status.Muelle) {
         [void](Install-LatestMuelle)
     } else {
-        Write-Log 'Muelle is already installed — preserving existing settings.'
+        $msg = if ($OverwriteExistingMuelle) { 'Muelle is already installed — applied recommended settings.' } else { 'Muelle is already installed — preserving existing settings.' }
+        Write-Log $msg
     }
 
     if (-not $status.QNotch) {
         [void](Install-LatestOfficialQNotch)
     } else {
         Register-QNotchApp
-        Write-Log 'QNotch is already installed — preserving existing settings.'
+        $msg = if ($OverwriteExistingQNotch) { 'QNotch is already installed — applied recommended settings.' } else { 'QNotch is already installed — preserving existing settings.' }
+        Write-Log $msg
     }
 
     if (-not $status.DynamicTheme) {
@@ -622,14 +635,74 @@ function Invoke-OpenQNotchSettings {
             Start-Sleep -Seconds 2
         }
     }
-    Add-Type -AssemblyName System.Windows.Forms
+
+    Add-Type -AssemblyName System.Windows.Forms, UIAutomationClient, UIAutomationTypes
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class QNotchFocusHelper {
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+    public static IntPtr FindQNotchWindow() {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {
+            if (!IsWindowVisible(hWnd)) return true;
+            StringBuilder sb = new StringBuilder(64);
+            if (GetWindowText(hWnd, sb, sb.Capacity) > 0) {
+                string t = sb.ToString();
+                if (t == "QNotch" || t == "QNotch pill") { found = hWnd; return false; }
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+}
+'@
+
+    $hwnd = [QNotchFocusHelper]::FindQNotchWindow()
+    if ($hwnd -ne [IntPtr]::Zero) {
+        [void][QNotchFocusHelper]::SetForegroundWindow($hwnd)
+        Start-Sleep -Milliseconds 100
+    }
+
     [System.Windows.Forms.SendKeys]::SendWait('^+q')
-    Start-Sleep -Milliseconds 250
-    [System.Windows.Forms.SendKeys]::SendWait('^%f')
-    Start-Sleep -Milliseconds 150
-    [System.Windows.Forms.SendKeys]::SendWait('Settings')
-    Start-Sleep -Milliseconds 150
-    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    Start-Sleep -Milliseconds 300
+
+    $invoked = $false
+    try {
+        $root = if ($hwnd -ne [IntPtr]::Zero) {
+            [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+        } else {
+            [System.Windows.Automation.AutomationElement]::RootElement
+        }
+        if ($root) {
+            $btnCond = New-Object System.Windows.Automation.PropertyCondition(
+                [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+                [System.Windows.Automation.ControlType]::Button
+            )
+            $buttons = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $btnCond)
+            foreach ($btn in $buttons) {
+                $name = [string]$btn.Current.Name
+                $aid = [string]$btn.Current.AutomationId
+                if ($name -match 'Settings' -or $aid -match 'Settings') {
+                    $pat = $null
+                    if ($btn.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pat)) {
+                        $pat.Invoke()
+                        $invoked = $true
+                        break
+                    }
+                }
+            }
+        }
+    } catch {}
+
+    if (-not $invoked) {
+        [System.Windows.Forms.SendKeys]::SendWait('^{,}')
+    }
 }
 
 function Invoke-OffsetWatcher {
@@ -1530,7 +1603,33 @@ public static class DwmAcrylicHelper {
 
     $buttons[0].Add_Click({
         try {
-            Start-BackgroundAction 'First-Time Install & Setup' 'Invoke-Setup' @{ SkipBackupConfig = $true }
+            $st = Get-AppInstallStatus
+            $existing = New-Object System.Collections.Generic.List[string]
+            if ($st.Muelle) { $existing.Add('Muelle') }
+            if ($st.QNotch) { $existing.Add('QNotch') }
+
+            $overwriteMuelle = $false
+            $overwriteQNotch = $false
+            if ($existing.Count -gt 0) {
+                $names = $existing -join ' and '
+                $res = [System.Windows.MessageBox]::Show(
+                    $win,
+                    "$names is already installed. Would you like to overwrite its current settings with the recommended DesktopUI Suite configuration?",
+                    'Existing Settings Found',
+                    [System.Windows.MessageBoxButton]::YesNo,
+                    [System.Windows.MessageBoxImage]::Question
+                )
+                if ($res -eq [System.Windows.MessageBoxResult]::Yes) {
+                    $overwriteMuelle = $st.Muelle
+                    $overwriteQNotch = $st.QNotch
+                }
+            }
+
+            Start-BackgroundAction 'First-Time Install & Setup' 'Invoke-Setup' @{
+                SkipBackupConfig        = $true
+                OverwriteExistingMuelle = $overwriteMuelle
+                OverwriteExistingQNotch = $overwriteQNotch
+            }
         } catch { Write-Log ('ERROR: ' + $_.Exception.Message) }
     })
     $buttons[1].Add_Click({ try { Start-BackgroundAction 'Restart Muelle & QNotch' 'Invoke-Restart' } catch { Write-Log ('ERROR: ' + $_.Exception.Message) } })
