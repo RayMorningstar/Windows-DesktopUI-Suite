@@ -6,14 +6,15 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$InstallDir = 'C:\Tools\DesktopUI'
-$ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent ([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) }
-$ManagerScript = Join-Path $InstallDir 'DesktopUI-Manager.ps1'
-$BackupConfigPath = Join-Path $InstallDir 'backup-config.json'
-$RepoOwner = 'RayMorningstar'
-$RepoName = 'Windows-DesktopUI-Suite'
-$DefaultOffsetDips = 28
-$EmbeddedConfigsBase64 = '__EMBEDDED_CONFIGS_BASE64__'
+$script:InstallDir = 'C:\Tools\DesktopUI'
+$script:ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent ([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) }
+$script:ManagerScript = Join-Path $script:InstallDir 'DesktopUI-Manager.ps1'
+$script:BackupConfigPath = Join-Path $script:InstallDir 'backup-config.json'
+$script:LocalBackupDir = Join-Path $script:InstallDir 'backups'
+$script:RepoOwner = 'RayMorningstar'
+$script:RepoName = 'Windows-DesktopUI-Suite'
+$script:DefaultOffsetDips = 28
+$script:EmbeddedConfigsBase64 = '__EMBEDDED_CONFIGS_BASE64__'
 $script:LogQueue = $null
 
 function Write-Log([string]$Message, [switch]$Silent) {
@@ -146,7 +147,7 @@ function Install-LatestMuelle {
 }
 
 function Install-LatestOfficialQNotch {
-    $qnotchDir = Join-Path $InstallDir 'QNotch'
+    $qnotchDir = Join-Path $script:InstallDir 'QNotch'
     $qnotchExe = Join-Path $qnotchDir 'QNotch.exe'
     $verFile = Join-Path $qnotchDir 'version.txt'
     $localVer = Get-ExeSemVer $qnotchExe
@@ -182,18 +183,18 @@ function Install-LatestOfficialQNotch {
 }
 
 function Ensure-SuiteAssetsAndConfigs {
-    Ensure-Directory $InstallDir
-    $localConfigs = Join-Path $ScriptDir 'configs'
-    $targetConfigs = Join-Path $InstallDir 'configs'
+    Ensure-Directory $script:InstallDir
+    $localConfigs = Join-Path $script:ScriptDir 'configs'
+    $targetConfigs = Join-Path $script:InstallDir 'configs'
 
-    if ($PSCommandPath -and $PSCommandPath -like '*.ps1' -and ($PSCommandPath -ne $ManagerScript)) {
-        Copy-Item -LiteralPath $PSCommandPath -Destination $ManagerScript -Force
+    if ($PSCommandPath -and $PSCommandPath -like '*.ps1' -and ($PSCommandPath -ne $script:ManagerScript)) {
+        Copy-Item -LiteralPath $PSCommandPath -Destination $script:ManagerScript -Force
     }
 
-    if (-not [string]::IsNullOrWhiteSpace($EmbeddedConfigsBase64) -and $EmbeddedConfigsBase64 -ne '__EMBEDDED_CONFIGS_BASE64__') {
+    if (-not [string]::IsNullOrWhiteSpace($script:EmbeddedConfigsBase64) -and $script:EmbeddedConfigsBase64 -ne '__EMBEDDED_CONFIGS_BASE64__') {
         $embZip = Join-Path $env:TEMP 'DesktopUI-Embedded-Configs.zip'
         try {
-            [System.IO.File]::WriteAllBytes($embZip, [System.Convert]::FromBase64String($EmbeddedConfigsBase64))
+            [System.IO.File]::WriteAllBytes($embZip, [System.Convert]::FromBase64String($script:EmbeddedConfigsBase64))
             Ensure-Directory $targetConfigs
             Invoke-ProcessWaitNoWindow -FilePath 'tar.exe' -Arguments "-xf `"$embZip`" -C `"$targetConfigs`"" -TimeoutMs 30000
             Write-Log 'Extracted embedded configs.'
@@ -204,17 +205,17 @@ function Ensure-SuiteAssetsAndConfigs {
         Copy-TreeSafe $localConfigs $targetConfigs
     }
 
-    if (-not (Test-Path -LiteralPath $ManagerScript)) {
-        Write-Log "Downloading DesktopUI-Manager.ps1 from $RepoOwner/$RepoName..."
-        Invoke-Download -Url "https://raw.githubusercontent.com/$RepoOwner/$RepoName/main/DesktopUI-Manager.ps1" -OutFile $ManagerScript
+    if (-not (Test-Path -LiteralPath $script:ManagerScript)) {
+        Write-Log "Downloading DesktopUI-Manager.ps1 from $script:RepoOwner/$script:RepoName..."
+        Invoke-Download -Url "https://raw.githubusercontent.com/$script:RepoOwner/$script:RepoName/main/DesktopUI-Manager.ps1" -OutFile $script:ManagerScript
     }
 
     if (-not (Test-Path -LiteralPath $targetConfigs)) {
-        Write-Log "Downloading configs from $RepoOwner/$RepoName..."
+        Write-Log "Downloading configs from $script:RepoOwner/$script:RepoName..."
         $archiveZip = Join-Path $env:TEMP 'DesktopUI-Suite-main.zip'
         $extractDir = Join-Path $env:TEMP 'DesktopUI-Suite-extract'
         try {
-            Invoke-Download -Url "https://github.com/$RepoOwner/$RepoName/archive/refs/heads/main.zip" -OutFile $archiveZip
+            Invoke-Download -Url "https://github.com/$script:RepoOwner/$script:RepoName/archive/refs/heads/main.zip" -OutFile $archiveZip
             if (Test-Path -LiteralPath $extractDir) { Remove-Item -LiteralPath $extractDir -Recurse -Force }
             Ensure-Directory $extractDir
             Invoke-ProcessWaitNoWindow -FilePath 'tar.exe' -Arguments "-xf `"$archiveZip`" -C `"$extractDir`"" -TimeoutMs 60000
@@ -245,20 +246,20 @@ function Register-DesktopTasks {
     $shell = New-Object -ComObject WScript.Shell
     $sc = $shell.CreateShortcut($lnkPath)
     $sc.TargetPath = 'conhost.exe'
-    $sc.Arguments = "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ManagerScript`" -Action Offset"
-    $sc.WorkingDirectory = $InstallDir
+    $sc.Arguments = "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script:ManagerScript`" -Action Offset"
+    $sc.WorkingDirectory = $script:InstallDir
     $sc.WindowStyle = 7
     $sc.Save()
 
     Unregister-ScheduledTask -TaskName 'SyncMuelleOnAntigravity' -Confirm:$false -ErrorAction SilentlyContinue
-    $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ManagerScript`" -Action SyncAI"
+    $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script:ManagerScript`" -Action SyncAI"
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $userId
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
     $principal = New-ScheduledTaskPrincipal -UserId $userId -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName 'SyncDesktopUIOnAILaunch' -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
         -Description 'Waits for any desktop AI client launch at logon and restarts Muelle + QNotch.' -Force | Out-Null
 
-    $startAction = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ManagerScript`" -Action Restart"
+    $startAction = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script:ManagerScript`" -Action Restart"
     $startTrigger = New-ScheduledTaskTrigger -AtLogOn -User $userId
     $startSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     Register-ScheduledTask -TaskName 'StartDesktopUIOnLogon' -Action $startAction -Trigger $startTrigger -Settings $startSettings -Principal $principal `
@@ -274,7 +275,7 @@ function Set-BackupTask([bool]$Enable) {
         return
     }
     $userId = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-    $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ManagerScript`" -Action Backup"
+    $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script:ManagerScript`" -Action Backup"
     $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 2:00PM
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     $principal = New-ScheduledTaskPrincipal -UserId $userId -LogonType Interactive -RunLevel Limited
@@ -318,9 +319,9 @@ function Get-DetectedCloudDrives {
 }
 
 function Save-BackupChoice([bool]$Enabled, [string]$Mode, [string[]]$Targets) {
-    Ensure-Directory $InstallDir
+    Ensure-Directory $script:InstallDir
     $cfg = [ordered]@{ Enabled = $Enabled; Mode = $Mode; Targets = @($Targets | Select-Object -Unique) }
-    $cfg | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $BackupConfigPath -Encoding UTF8
+    $cfg | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $script:BackupConfigPath -Encoding UTF8
     Set-BackupTask -Enable $Enabled
     if ($Enabled) {
         Write-Log ("Backups ENABLED ($Mode): " + ($cfg.Targets -join '; '))
@@ -343,7 +344,7 @@ function Invoke-ConfigureBackupCli {
     $disableOpt = $idx
 
     Write-Host ("  [$allOpt] All detected cloud drives")
-    Write-Host ("  [$localOpt] Local folder only ($LocalBackupDir)")
+    Write-Host ("  [$localOpt] Local folder only ($script:LocalBackupDir)")
     Write-Host ("  [$disableOpt] Disable backups")
     Write-Host ''
     $raw = Read-Host 'Select option(s) (comma-separated, e.g. 1,2)'
@@ -358,13 +359,13 @@ function Invoke-ConfigureBackupCli {
     } elseif ($tokens -contains $allOpt) {
         $enabled = $true; $mode = 'all'
         foreach ($d in $drives) { $selected.Add((Join-Path $d.Path 'DesktopUI-Backups')) }
-        if ($selected.Count -eq 0) { $mode = 'local'; $selected.Add($LocalBackupDir) }
+        if ($selected.Count -eq 0) { $mode = 'local'; $selected.Add($script:LocalBackupDir) }
     } elseif ($tokens -contains $localOpt -and $tokens.Count -eq 1) {
-        $enabled = $true; $mode = 'local'; $selected.Add($LocalBackupDir)
+        $enabled = $true; $mode = 'local'; $selected.Add($script:LocalBackupDir)
     } else {
         foreach ($n in $tokens) {
             if ($n -ge 1 -and $n -le $drives.Count) { $selected.Add((Join-Path $drives[$n - 1].Path 'DesktopUI-Backups')) }
-            elseif ($n -eq $localOpt) { $selected.Add($LocalBackupDir) }
+            elseif ($n -eq $localOpt) { $selected.Add($script:LocalBackupDir) }
         }
         if ($selected.Count -gt 0) { $enabled = $true; $mode = 'selected' }
     }
@@ -373,11 +374,11 @@ function Invoke-ConfigureBackupCli {
 }
 
 function Invoke-Backup {
-    if (-not (Test-Path -LiteralPath $BackupConfigPath)) {
+    if (-not (Test-Path -LiteralPath $script:BackupConfigPath)) {
         Write-Log 'backup-config.json not found. Run Configure Cloud Backup first.'
         return
     }
-    $cfg = Get-Content -LiteralPath $BackupConfigPath -Raw | ConvertFrom-Json
+    $cfg = Get-Content -LiteralPath $script:BackupConfigPath -Raw | ConvertFrom-Json
     if (-not $cfg.Enabled -or -not $cfg.Targets -or $cfg.Targets.Count -eq 0) {
         Write-Log 'Backups are disabled in backup-config.json.'
         return
@@ -400,7 +401,7 @@ function Invoke-Backup {
 
         $scriptsDst = Join-Path $tempRoot 'DesktopUI'
         Ensure-Directory $scriptsDst
-        Get-ChildItem -LiteralPath $InstallDir -Force | Where-Object {
+        Get-ChildItem -LiteralPath $script:InstallDir -Force | Where-Object {
             $_.Name -notin @('QNotch', 'backups', '.git', 'qnotch-fork', 'backup-config.json', 'installed-versions.json', '.tokenade')
         } | ForEach-Object {
             $dstItem = Join-Path $scriptsDst $_.Name
@@ -439,12 +440,12 @@ function Invoke-Restart {
     } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 1
 
-    $qExe = Join-Path $InstallDir 'QNotch\QNotch.exe'
+    $qExe = Join-Path $script:InstallDir 'QNotch\QNotch.exe'
     $mExe = Join-Path $env:LOCALAPPDATA 'Programs\Muelle\muelle.exe'
     if (Test-Path -LiteralPath $qExe) { Start-ProcessNoWindow -FilePath $qExe -WorkingDirectory (Split-Path $qExe -Parent) }
     if (Test-Path -LiteralPath $mExe) { Start-ProcessNoWindow -FilePath $mExe -WorkingDirectory (Split-Path $mExe -Parent) }
-    if (Test-Path -LiteralPath $ManagerScript) {
-        Start-ProcessNoWindow -FilePath 'powershell.exe' -Arguments "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ManagerScript`" -Action Offset" -WorkingDirectory $InstallDir
+    if (Test-Path -LiteralPath $script:ManagerScript) {
+        Start-ProcessNoWindow -FilePath 'powershell.exe' -Arguments "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script:ManagerScript`" -Action Offset" -WorkingDirectory $script:InstallDir
     }
     Write-Log 'Muelle, QNotch, and Offset watcher restarted.' -Silent:$Silent
 }
@@ -494,7 +495,7 @@ function Invoke-Uninstall {
     if (Test-Path -LiteralPath $muelleUninst) {
         Invoke-ProcessWaitNoWindow -FilePath $muelleUninst -Arguments '/S' -TimeoutMs 60000
     }
-    $qDir = Join-Path $InstallDir 'QNotch'
+    $qDir = Join-Path $script:InstallDir 'QNotch'
     if (Test-Path -LiteralPath $qDir) { Remove-Item -LiteralPath $qDir -Recurse -Force -ErrorAction SilentlyContinue }
 
     Invoke-ProcessWaitNoWindow -FilePath 'winget.exe' -Arguments 'uninstall --id 9NBLGGH1ZBKW -e --accept-source-agreements' -TimeoutMs 120000
@@ -759,7 +760,7 @@ public sealed class QNotchOffsetWatcher
     }
 }
 '@
-    [QNotchOffsetWatcher]::Run($DefaultOffsetDips)
+    [QNotchOffsetWatcher]::Run($script:DefaultOffsetDips)
 }
 
 function Invoke-SyncAIWatcher {
@@ -838,8 +839,8 @@ function Show-ConfigureBackupDialog([System.Windows.Window]$Owner) {
     }
 
     $localCb = New-Object System.Windows.Controls.CheckBox
-    $localCb.Content = "Local folder ($LocalBackupDir)"
-    $localCb.Tag = $LocalBackupDir
+    $localCb.Content = "Local folder ($script:LocalBackupDir)"
+    $localCb.Tag = $script:LocalBackupDir
     $localCb.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString('#F4F4F5')
     $localCb.Margin = '0,8,0,4'
     $localCb.IsChecked = ($drives.Count -eq 0)
@@ -862,21 +863,25 @@ function Show-ConfigureBackupDialog([System.Windows.Window]$Owner) {
 
     $dlg.FindName('CancelBtn').Add_Click({ $dlg.DialogResult = $false; $dlg.Close() })
     $dlg.FindName('SaveBtn').Add_Click({
-        if ($disableCb.IsChecked) {
-            Save-BackupChoice -Enabled $false -Mode 'disabled' -Targets @()
-        } else {
-            $targets = New-Object System.Collections.Generic.List[string]
-            foreach ($c in $driveChecks) { if ($c.IsChecked) { $targets.Add([string]$c.Tag) } }
-            if ($localCb.IsChecked) { $targets.Add([string]$localCb.Tag) }
-            if ($targets.Count -eq 0) {
+        try {
+            if ($disableCb.IsChecked) {
                 Save-BackupChoice -Enabled $false -Mode 'disabled' -Targets @()
             } else {
-                $mode = if ($targets.Count -eq 1 -and $targets[0] -eq $LocalBackupDir) { 'local' } else { 'selected' }
-                Save-BackupChoice -Enabled $true -Mode $mode -Targets $targets.ToArray()
+                $targets = New-Object System.Collections.Generic.List[string]
+                foreach ($c in $driveChecks) { if ($c.IsChecked) { $targets.Add([string]$c.Tag) } }
+                if ($localCb.IsChecked) { $targets.Add([string]$localCb.Tag) }
+                if ($targets.Count -eq 0) {
+                    Save-BackupChoice -Enabled $false -Mode 'disabled' -Targets @()
+                } else {
+                    $mode = if ($targets.Count -eq 1 -and $targets[0] -eq $script:LocalBackupDir) { 'local' } else { 'selected' }
+                    Save-BackupChoice -Enabled $true -Mode $mode -Targets $targets.ToArray()
+                }
             }
+            $dlg.DialogResult = $true
+            $dlg.Close()
+        } catch {
+            Write-Log ('ERROR: ' + $_.Exception.Message)
         }
-        $dlg.DialogResult = $true
-        $dlg.Close()
     })
 
     [void]$dlg.ShowDialog()
@@ -1033,8 +1038,9 @@ function Show-WpfGui {
             $fn = Get-Item ("Function:\" + $fnName)
             $iss.Commands.Add((New-Object System.Management.Automation.Runspaces.SessionStateFunctionEntry($fn.Name, $fn.Definition)))
         }
-        foreach ($varName in @('InstallDir', 'ScriptDir', 'ManagerScript', 'BackupConfigPath', 'LocalBackupDir', 'RepoOwner', 'RepoName', 'DefaultOffsetDips', 'EmbeddedConfigsBase64')) {
-            $val = Get-Variable -Name $varName -ValueOnly
+        $exportVars = @('InstallDir', 'ScriptDir', 'ManagerScript', 'BackupConfigPath', 'LocalBackupDir', 'RepoOwner', 'RepoName', 'DefaultOffsetDips', 'EmbeddedConfigsBase64')
+        foreach ($varName in $exportVars) {
+            $val = Get-Variable -Name $varName -Scope Script -ValueOnly
             $iss.Variables.Add((New-Object System.Management.Automation.Runspaces.SessionStateVariableEntry($varName, $val, $null)))
         }
         $iss.Variables.Add((New-Object System.Management.Automation.Runspaces.SessionStateVariableEntry('LogQueue', $script:LogQueue, $null)))
@@ -1044,7 +1050,9 @@ function Show-WpfGui {
         $rs.Open()
         $ps = [powershell]::Create()
         $ps.Runspace = $rs
-        [void]$ps.AddScript('$ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"; $script:LogQueue = $LogQueue').AddStatement()
+        $prologue = '$ErrorActionPreference = "Stop"; $ProgressPreference = "SilentlyContinue"; $script:LogQueue = $LogQueue; ' +
+            (($exportVars | ForEach-Object { "`$script:$_ = `$$_" }) -join '; ')
+        [void]$ps.AddScript($prologue).AddStatement()
         [void]$ps.AddCommand($CommandName)
         foreach ($kv in $Params.GetEnumerator()) { [void]$ps.AddParameter($kv.Key, $kv.Value) }
 
@@ -1054,24 +1062,28 @@ function Show-WpfGui {
     }
 
     $buttons[0].Add_Click({
-        Show-ConfigureBackupDialog $win
-        Start-BackgroundAction 'First-Time Install & Setup' 'Invoke-Setup' @{ SkipBackupConfig = $true }
+        try {
+            Show-ConfigureBackupDialog $win
+            Start-BackgroundAction 'First-Time Install & Setup' 'Invoke-Setup' @{ SkipBackupConfig = $true }
+        } catch { Write-Log ('ERROR: ' + $_.Exception.Message) }
     })
-    $buttons[1].Add_Click({ Start-BackgroundAction 'Restart Muelle & QNotch' 'Invoke-Restart' })
-    $buttons[2].Add_Click({ Start-BackgroundAction 'Update Muelle & QNotch' 'Invoke-Update' })
-    $buttons[3].Add_Click({ Show-ConfigureBackupDialog $win })
-    $buttons[4].Add_Click({ Start-BackgroundAction 'Run Backup' 'Invoke-Backup' })
+    $buttons[1].Add_Click({ try { Start-BackgroundAction 'Restart Muelle & QNotch' 'Invoke-Restart' } catch { Write-Log ('ERROR: ' + $_.Exception.Message) } })
+    $buttons[2].Add_Click({ try { Start-BackgroundAction 'Update Muelle & QNotch' 'Invoke-Update' } catch { Write-Log ('ERROR: ' + $_.Exception.Message) } })
+    $buttons[3].Add_Click({ try { Show-ConfigureBackupDialog $win } catch { Write-Log ('ERROR: ' + $_.Exception.Message) } })
+    $buttons[4].Add_Click({ try { Start-BackgroundAction 'Run Backup' 'Invoke-Backup' } catch { Write-Log ('ERROR: ' + $_.Exception.Message) } })
     $buttons[5].Add_Click({
-        $res = [System.Windows.MessageBox]::Show(
-            $win,
-            'Uninstall Muelle, QNotch, Dynamic Theme, and Everything, remove scheduled tasks, and restore the native Windows taskbar?',
-            'Confirm Uninstall',
-            [System.Windows.MessageBoxButton]::YesNo,
-            [System.Windows.MessageBoxImage]::Warning
-        )
-        if ($res -eq [System.Windows.MessageBoxResult]::Yes) {
-            Start-BackgroundAction 'Uninstall & Restore Stock Windows' 'Invoke-Uninstall'
-        }
+        try {
+            $res = [System.Windows.MessageBox]::Show(
+                $win,
+                'Uninstall Muelle, QNotch, Dynamic Theme, and Everything, remove scheduled tasks, and restore the native Windows taskbar?',
+                'Confirm Uninstall',
+                [System.Windows.MessageBoxButton]::YesNo,
+                [System.Windows.MessageBoxImage]::Warning
+            )
+            if ($res -eq [System.Windows.MessageBoxResult]::Yes) {
+                Start-BackgroundAction 'Uninstall & Restore Stock Windows' 'Invoke-Uninstall'
+            }
+        } catch { Write-Log ('ERROR: ' + $_.Exception.Message) }
     })
 
     $win.Add_Closing({
@@ -1096,3 +1108,4 @@ switch ($Action) {
     'SyncAI'          { Invoke-SyncAIWatcher }
     default           { Show-WpfGui }
 }
+
