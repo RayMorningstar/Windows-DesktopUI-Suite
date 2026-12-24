@@ -895,80 +895,205 @@ function Show-WpfGui {
     [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="DesktopUI Suite Manager" Width="580" Height="560"
+        Title="DesktopUI Suite" Width="560" SizeToContent="Height"
         WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize"
-        Background="#18181B" Foreground="#F4F4F5" FontFamily="Segoe UI">
+        Background="#111318" Foreground="#F8FAFC" FontFamily="Segoe UI Variable, Segoe UI">
     <Window.Resources>
-        <Style x:Key="MenuBtn" TargetType="Button">
-            <Setter Property="Height" Value="38"/>
+        <Style x:Key="CardBtn" TargetType="Button">
+            <Setter Property="Height" Value="54"/>
             <Setter Property="Margin" Value="0,0,0,8"/>
             <Setter Property="Padding" Value="14,0"/>
-            <Setter Property="HorizontalContentAlignment" Value="Left"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Background" Value="#27272A"/>
-            <Setter Property="Foreground" Value="#F4F4F5"/>
-            <Setter Property="BorderBrush" Value="#3F3F46"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Background" Value="#1A1D24"/>
+            <Setter Property="Foreground" Value="#F8FAFC"/>
+            <Setter Property="BorderBrush" Value="#2B303C"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="{TemplateBinding Padding}">
                             <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#3F3F46"/></Trigger>
-                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Bd" Property="Opacity" Value="0.45"/></Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#232833"/><Setter TargetName="Bd" Property="BorderBrush" Value="#3E4656"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Background" Value="#2B313E"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Bd" Property="Opacity" Value="0.48"/></Trigger>
                         </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PrimaryCardBtn" TargetType="Button" BasedOn="{StaticResource CardBtn}">
+            <Setter Property="Background" Value="#1A2642"/>
+            <Setter Property="BorderBrush" Value="#3B82F6"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#213154"/><Setter TargetName="Bd" Property="BorderBrush" Value="#60A5FA"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Background" Value="#283C66"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Bd" Property="Opacity" Value="0.48"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DangerCardBtn" TargetType="Button" BasedOn="{StaticResource CardBtn}">
+            <Setter Property="Background" Value="#1E171B"/>
+            <Setter Property="BorderBrush" Value="#4C242B"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#2B1E24"/><Setter TargetName="Bd" Property="BorderBrush" Value="#7F1D1D"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Background" Value="#36242B"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Bd" Property="Opacity" Value="0.48"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ModernProgress" TargetType="ProgressBar">
+            <Setter Property="Height" Value="8"/>
+            <Setter Property="Minimum" Value="0"/>
+            <Setter Property="Maximum" Value="100"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Border x:Name="PART_Track" Background="#262B36" CornerRadius="4">
+                            <Border x:Name="PART_Indicator" HorizontalAlignment="Left" Background="#3B82F6" CornerRadius="4"/>
+                        </Border>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
     </Window.Resources>
 
-    <Grid Margin="20">
+    <Grid Margin="22,20,22,20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Margin="0,0,0,14">
-            <TextBlock Text="Windows DesktopUI Suite" FontSize="20" FontWeight="Bold" Foreground="#F4F4F5"/>
-            <TextBlock Text="Muelle + Official QNotch + Dynamic Theme + Everything" FontSize="12" Foreground="#A1A1AA" Margin="0,2,0,0"/>
+        <StackPanel Grid.Row="0" Margin="0,0,0,16">
+            <TextBlock Text="DesktopUI Suite" FontSize="22" FontWeight="Bold" Foreground="#F8FAFC"/>
+            <TextBlock Text="macOS-style dock, Dynamic Island &amp; smart desktop tools" FontSize="12.5" Foreground="#94A3B8" Margin="0,3,0,0"/>
         </StackPanel>
 
         <StackPanel Grid.Row="1">
-            <Button x:Name="BtnSetup" Style="{StaticResource MenuBtn}" Background="#2563EB" BorderBrush="#3B82F6"
-                    Content="1.  First-Time Install &amp; Setup"/>
-            <Button x:Name="BtnRestart" Style="{StaticResource MenuBtn}"
-                    Content="2.  Restart Muelle &amp; QNotch"/>
-            <Button x:Name="BtnUpdate" Style="{StaticResource MenuBtn}"
-                    Content="3.  Update Muelle &amp; QNotch Now"/>
-            <Button x:Name="BtnConfigBackup" Style="{StaticResource MenuBtn}"
-                    Content="4.  Configure Cloud Backup"/>
-            <Button x:Name="BtnBackup" Style="{StaticResource MenuBtn}"
-                    Content="5.  Run Backup Now"/>
-            <Button x:Name="BtnUninstall" Style="{StaticResource MenuBtn}" Foreground="#FCA5A5" BorderBrush="#7F1D1D"
-                    Content="6.  Uninstall &amp; Restore Stock Windows"/>
+            <Button x:Name="BtnSetup" Style="{StaticResource PrimaryCardBtn}">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#60A5FA" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="First-Time Install &amp; Setup" FontSize="13.5" FontWeight="SemiBold" Foreground="#F8FAFC"/>
+                        <TextBlock Text="Install Muelle, QNotch, Dynamic Theme &amp; Everything with presets" FontSize="11.5" Foreground="#94A3B8"/>
+                    </StackPanel>
+                </Grid>
+            </Button>
+
+            <Button x:Name="BtnRestart" Style="{StaticResource CardBtn}">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#38BDF8" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Restart Muelle &amp; QNotch" FontSize="13.5" FontWeight="SemiBold" Foreground="#F8FAFC"/>
+                        <TextBlock Text="Reload menu bar, dock, notch &amp; 28px flush alignment" FontSize="11.5" Foreground="#94A3B8"/>
+                    </StackPanel>
+                </Grid>
+            </Button>
+
+            <Button x:Name="BtnUpdate" Style="{StaticResource CardBtn}">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="&#xE895;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#34D399" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Update Muelle &amp; QNotch Now" FontSize="13.5" FontWeight="SemiBold" Foreground="#F8FAFC"/>
+                        <TextBlock Text="Check GitHub Releases and install only newer versions" FontSize="11.5" Foreground="#94A3B8"/>
+                    </StackPanel>
+                </Grid>
+            </Button>
+
+            <Button x:Name="BtnConfigBackup" Style="{StaticResource CardBtn}">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="&#xE753;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#A78BFA" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Configure Cloud Backup" FontSize="13.5" FontWeight="SemiBold" Foreground="#F8FAFC"/>
+                        <TextBlock Text="Choose Google Drive, OneDrive, Dropbox, Proton or local" FontSize="11.5" Foreground="#94A3B8"/>
+                    </StackPanel>
+                </Grid>
+            </Button>
+
+            <Button x:Name="BtnBackup" Style="{StaticResource CardBtn}">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="&#xE74E;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#FBBF24" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Run Backup Now" FontSize="13.5" FontWeight="SemiBold" Foreground="#F8FAFC"/>
+                        <TextBlock Text="Save a timestamped .zip snapshot of your configs &amp; scripts" FontSize="11.5" Foreground="#94A3B8"/>
+                    </StackPanel>
+                </Grid>
+            </Button>
+
+            <Button x:Name="BtnUninstall" Style="{StaticResource DangerCardBtn}" Margin="0,0,0,14">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#F87171" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Uninstall &amp; Restore Stock Windows" FontSize="13.5" FontWeight="SemiBold" Foreground="#FCA5A5"/>
+                        <TextBlock Text="Remove suite apps, tasks and restore native taskbar" FontSize="11.5" Foreground="#94A3B8"/>
+                    </StackPanel>
+                </Grid>
+            </Button>
         </StackPanel>
 
-        <Border Grid.Row="2" Background="#09090B" BorderBrush="#27272A" BorderThickness="1" CornerRadius="8" Padding="8" Margin="0,6,0,8">
-            <TextBox x:Name="LogBox" IsReadOnly="True" Background="Transparent" Foreground="#D4D4D8" BorderThickness="0"
-                     FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/>
-        </Border>
+        <!-- CCleaner-style Progress Section -->
+        <Border Grid.Row="2" Background="#1A1D24" BorderBrush="#2B303C" BorderThickness="1" CornerRadius="10" Padding="14">
+            <StackPanel>
+                <DockPanel Margin="0,0,0,8">
+                    <TextBlock x:Name="StatusHeadline" Text="Ready" FontSize="13" FontWeight="SemiBold" Foreground="#F1F5F9"
+                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="PercentText" Text="" FontSize="12" Foreground="#94A3B8" DockPanel.Dock="Right"
+                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </DockPanel>
+                <ProgressBar x:Name="MainProgress" Style="{StaticResource ModernProgress}" Value="0"/>
 
-        <TextBlock x:Name="StatusText" Grid.Row="3" Text="Ready." FontSize="11.5" Foreground="#A1A1AA"/>
+                <Button x:Name="DetailsToggleBtn" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,10,0,0"
+                        HorizontalAlignment="Left" Cursor="Hand" Foreground="#94A3B8" FontSize="11.5" Content="Show details &#x25BE;"/>
+
+                <Border x:Name="DetailsBorder" Visibility="Collapsed" Background="#111318" BorderBrush="#262B36" BorderThickness="1"
+                        CornerRadius="8" Padding="8" Margin="0,8,0,0" Height="130">
+                    <TextBox x:Name="LogBox" IsReadOnly="True" Background="Transparent" Foreground="#CBD5E1" BorderThickness="0"
+                             FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/>
+                </Border>
+            </StackPanel>
+        </Border>
     </Grid>
 </Window>
 "@
 
     $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
     $logBox = $win.FindName('LogBox')
-    $statusText = $win.FindName('StatusText')
+    $statusHeadline = $win.FindName('StatusHeadline')
+    $percentText = $win.FindName('PercentText')
+    $progressBar = $win.FindName('MainProgress')
+    $detailsBtn = $win.FindName('DetailsToggleBtn')
+    $detailsBorder = $win.FindName('DetailsBorder')
     $buttons = @(
         $win.FindName('BtnSetup'),
         $win.FindName('BtnRestart'),
@@ -978,13 +1103,29 @@ function Show-WpfGui {
         $win.FindName('BtnUninstall')
     )
 
+    $detailsBtn.Add_Click({
+        if ($detailsBorder.Visibility -eq [System.Windows.Visibility]::Collapsed) {
+            $detailsBorder.Visibility = [System.Windows.Visibility]::Visible
+            $detailsBtn.Content = "Hide details `u{25B4}"
+        } else {
+            $detailsBorder.Visibility = [System.Windows.Visibility]::Collapsed
+            $detailsBtn.Content = "Show details `u{25BE}"
+        }
+    })
+
     $script:ActivePs = $null
     $script:ActiveAsync = $null
     $script:ActiveRunspace = $null
+    $script:CurrentProgress = 0
 
-    function Set-UiBusy([bool]$Busy, [string]$Status) {
+    function Set-UiBusy([bool]$Busy, [string]$Headline, [int]$Progress = -1) {
         foreach ($b in $buttons) { $b.IsEnabled = -not $Busy }
-        $statusText.Text = $Status
+        if (-not [string]::IsNullOrWhiteSpace($Headline)) { $statusHeadline.Text = $Headline }
+        if ($Progress -ge 0) {
+            $script:CurrentProgress = [Math]::Min(100, $Progress)
+            $progressBar.Value = $script:CurrentProgress
+            $percentText.Text = if ($script:CurrentProgress -gt 0) { "$($script:CurrentProgress)%" } else { '' }
+        }
     }
 
     $timer = New-Object System.Windows.Threading.DispatcherTimer
@@ -995,6 +1136,13 @@ function Show-WpfGui {
             if ($logBox.Text.Length -gt 0) { $logBox.AppendText("`r`n") }
             $logBox.AppendText($msg)
             $logBox.ScrollToEnd()
+            if (-not $msg.StartsWith('---')) {
+                $statusHeadline.Text = $msg
+                if ($null -ne $script:ActiveAsync -and $script:CurrentProgress -lt 90) {
+                    $next = [Math]::Min(90, $script:CurrentProgress + 12)
+                    Set-UiBusy $true $msg $next
+                }
+            }
         }
         if ($null -ne $script:ActiveAsync -and $script:ActiveAsync.IsCompleted) {
             try {
@@ -1003,13 +1151,14 @@ function Show-WpfGui {
                     foreach ($err in $script:ActivePs.Streams.Error) {
                         $script:LogQueue.Enqueue('ERROR: ' + $err.ToString())
                     }
-                    Set-UiBusy $false 'Completed with errors.'
+                    Set-UiBusy $false 'Completed with errors.' 100
                 } else {
-                    Set-UiBusy $false 'Ready.'
+                    $doneText = if ($statusHeadline.Text -and $statusHeadline.Text -ne 'Ready') { $statusHeadline.Text } else { 'Done!' }
+                    Set-UiBusy $false $doneText 100
                 }
             } catch {
                 $script:LogQueue.Enqueue('ERROR: ' + $_.Exception.Message)
-                Set-UiBusy $false 'Failed.'
+                Set-UiBusy $false ('Error: ' + $_.Exception.Message) 100
             } finally {
                 $script:ActivePs.Dispose()
                 $script:ActiveRunspace.Dispose()
@@ -1023,8 +1172,8 @@ function Show-WpfGui {
 
     function Start-BackgroundAction([string]$Label, [string]$CommandName, [hashtable]$Params = @{}) {
         if ($null -ne $script:ActiveAsync) { return }
-        Set-UiBusy $true "Running: $Label..."
-        Write-Log "--- $Label ---"
+        Set-UiBusy $true "$Label..." 10
+        $script:LogQueue.Enqueue("--- $Label ---")
 
         $iss = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
         $exportFuncs = @(
