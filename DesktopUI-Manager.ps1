@@ -460,10 +460,68 @@ function Install-LatestPrism {
     }
 }
 
+function Copy-PrismTreeFiltered([string]$Src, [string]$Dst, [switch]$SanitizeForRepo) {
+    if ([string]::IsNullOrWhiteSpace($Src) -or [string]::IsNullOrWhiteSpace($Dst)) { return }
+    if (-not (Test-Path -LiteralPath $Src)) { return }
+    $skipDirs = @('tools', 'logs', 'cache', 'code cache', 'gpucache', 'ebwebview', 'native-messaging', 'temp', 'tmp')
+    $skipFiles = @('ipc.json')
+    foreach ($item in Get-ChildItem -LiteralPath $Src -Force -ErrorAction SilentlyContinue) {
+        if ($item.PSIsContainer) {
+            if ($skipDirs -contains $item.Name.ToLowerInvariant()) { continue }
+            $subDst = Join-Path $Dst $item.Name
+            Copy-PrismTreeFiltered -Src $item.FullName -Dst $subDst -SanitizeForRepo:$SanitizeForRepo
+        } else {
+            $nameLower = $item.Name.ToLowerInvariant()
+            if ($SanitizeForRepo) {
+                if ($skipFiles -contains $nameLower) { continue }
+                if ($nameLower -match '\.(db|db-wal|db-shm|sqlite|sqlite3|log)$') { continue }
+            }
+            Ensure-Directory $Dst
+            $target = Join-Path $Dst $item.Name
+            try {
+                Copy-Item -LiteralPath $item.FullName -Destination $target -Force -ErrorAction Stop
+            } catch {
+                try {
+                    $inStream = [System.IO.File]::Open($item.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                    try {
+                        $outStream = [System.IO.File]::Create($target)
+                        try { $inStream.CopyTo($outStream) } finally { $outStream.Dispose() }
+                    } finally { $inStream.Dispose() }
+                } catch {}
+            }
+        }
+    }
+}
+
+function Export-SanitizedPrismConfig {
+    $gitDir = Join-Path $script:InstallDir '.git'
+    if (-not (Test-Path -LiteralPath $gitDir)) { return }
+    $repoPrismCfg = Join-Path $script:InstallDir 'configs\prism'
+    if (Test-Path -LiteralPath $repoPrismCfg) {
+        Remove-Item -LiteralPath $repoPrismCfg -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    $sources = @(
+        (Join-Path $env:APPDATA 'dev.prism.app'),
+        (Join-Path $env:APPDATA 'Prism'),
+        (Join-Path $env:LOCALAPPDATA 'dev.prism.app'),
+        (Join-Path $env:LOCALAPPDATA 'Prism'),
+        (Join-Path $script:PrismDir 'data')
+    )
+    foreach ($src in $sources) {
+        if (Test-Path -LiteralPath $src) {
+            Copy-PrismTreeFiltered -Src $src -Dst $repoPrismCfg -SanitizeForRepo
+        }
+    }
+    if (Test-Path -LiteralPath $repoPrismCfg) {
+        Write-Log 'Exported sanitized Prism config to configs\prism.'
+    }
+}
+
 function Ensure-SuiteAssetsAndConfigs {
     param(
         [switch]$ApplyMuelleConfig,
-        [switch]$ApplyQNotchConfig
+        [switch]$ApplyQNotchConfig,
+        [switch]$ApplyPrismConfig
     )
 
     Ensure-Directory $script:InstallDir
@@ -528,6 +586,19 @@ function Ensure-SuiteAssetsAndConfigs {
         $qSrc = Join-Path $targetConfigs 'QNotch'
         if (Test-Path -LiteralPath $qSrc) { Copy-TreeSafe $qSrc (Join-Path $env:APPDATA 'QNotch') }
         Write-Log 'Applied default QNotch config.'
+    }
+
+    if ($ApplyPrismConfig) {
+        $pSrc = Join-Path $targetConfigs 'prism'
+        if (Test-Path -LiteralPath $pSrc) {
+            $pDst = if ((Test-Path -LiteralPath (Join-Path $script:PrismDir 'portable.txt')) -or (Test-Path -LiteralPath (Join-Path $script:PrismDir 'data'))) {
+                Join-Path $script:PrismDir 'data'
+            } else {
+                Join-Path $env:APPDATA 'dev.prism.app'
+            }
+            Copy-TreeSafe $pSrc $pDst
+            Write-Log 'Applied default Prism config.'
+        }
     }
 }
 
@@ -725,15 +796,17 @@ function Invoke-Backup {
         }
         Copy-TreeSafe (Join-Path $env:APPDATA 'Everything') (Join-Path $tempRoot 'AppData\Everything')
         foreach ($pSrc in @(
-            (Join-Path $env:APPDATA 'Prism'),
-            (Join-Path $env:LOCALAPPDATA 'Prism'),
-            (Join-Path $env:APPDATA 'com.fortography.prism'),
-            (Join-Path $env:LOCALAPPDATA 'com.fortography.prism')
+            @{ Label = 'AppData_Prism'; Path = (Join-Path $env:APPDATA 'Prism') },
+            @{ Label = 'AppData_dev.prism.app'; Path = (Join-Path $env:APPDATA 'dev.prism.app') },
+            @{ Label = 'LocalAppData_Prism'; Path = (Join-Path $env:LOCALAPPDATA 'Prism') },
+            @{ Label = 'LocalAppData_dev.prism.app'; Path = (Join-Path $env:LOCALAPPDATA 'dev.prism.app') },
+            @{ Label = 'Portable_PrismData'; Path = (Join-Path $script:PrismDir 'data') }
         )) {
-            if (Test-Path -LiteralPath $pSrc) {
-                Copy-TreeSafe $pSrc (Join-Path $tempRoot ('PrismConfig\' + (Split-Path $pSrc -Leaf)))
+            if (Test-Path -LiteralPath $pSrc.Path) {
+                Copy-PrismTreeFiltered -Src $pSrc.Path -Dst (Join-Path $tempRoot ('PrismConfig\' + $pSrc.Label))
             }
         }
+        Export-SanitizedPrismConfig
 
         $scriptsDst = Join-Path $tempRoot 'DesktopUI'
         Ensure-Directory $scriptsDst
@@ -792,6 +865,7 @@ function Invoke-Setup {
         [switch]$SkipBackupConfig,
         [switch]$OverwriteExistingMuelle,
         [switch]$OverwriteExistingQNotch,
+        [switch]$OverwriteExistingPrism,
         [hashtable]$SelectedApps = $null
     )
 
@@ -813,6 +887,7 @@ function Invoke-Setup {
 
     $applyMuelle = $wantMuelle -and ((-not $status.Muelle) -or $OverwriteExistingMuelle)
     $applyQNotch = $wantQNotch -and ((-not $status.QNotch) -or $OverwriteExistingQNotch)
+    $applyPrism = $wantPrism -and ((-not $status.Prism) -or $OverwriteExistingPrism)
     Ensure-SuiteAssetsAndConfigs -ApplyMuelleConfig:$applyMuelle -ApplyQNotchConfig:$applyQNotch
 
     if ($wantMuelle) {
@@ -860,8 +935,9 @@ function Invoke-Setup {
         if (-not $status.Prism) { [void](Install-LatestPrism) }
         else {
             Register-PrismApp
-            Write-Log 'Prism is already installed — skipping.'
+            Write-Log $(if ($OverwriteExistingPrism) { 'Prism is already installed — applied recommended settings.' } else { 'Prism is already installed — preserving existing settings.' })
         }
+        if ($applyPrism) { Ensure-SuiteAssetsAndConfigs -ApplyPrismConfig }
     }
 
     Register-DesktopTasks
@@ -2010,6 +2086,7 @@ function Show-WpfGui {
         $iss = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
         $exportFuncs = @(
             'Write-Log', 'Set-Progress', 'Ensure-Directory', 'Start-ProcessNoWindow', 'Invoke-Download', 'Invoke-ProcessWaitNoWindow', 'Copy-TreeSafe',
+            'Copy-PrismTreeFiltered', 'Export-SanitizedPrismConfig',
             'Get-ExeSemVer', 'Register-QNotchApp', 'Register-PrismApp', 'Get-PrismExePath', 'Get-AppInstallStatus', 'Install-LatestMuelle',
             'Install-LatestOfficialQNotch', 'Install-LatestPrism', 'Ensure-SuiteAssetsAndConfigs', 'Register-DesktopTasks',
             'Set-BackupTask', 'Get-DetectedCloudDrives', 'Save-BackupChoice', 'Invoke-Backup',
@@ -2056,11 +2133,13 @@ function Show-WpfGui {
             $existing = New-Object System.Collections.Generic.List[string]
             if ($selectedApps['Muelle'] -and $st.Muelle) { $existing.Add('Muelle') }
             if ($selectedApps['QNotch'] -and $st.QNotch) { $existing.Add('QNotch') }
+            if ($selectedApps['Prism'] -and $st.Prism) { $existing.Add('Prism') }
 
             $overwriteMuelle = $false
             $overwriteQNotch = $false
+            $overwritePrism = $false
             if ($existing.Count -gt 0) {
-                $names = $existing -join ' and '
+                $names = $existing -join ', '
                 $res = [System.Windows.MessageBox]::Show(
                     $win,
                     "$names is already installed. Would you like to overwrite its current settings with the recommended DesktopUI Suite configuration?",
@@ -2071,6 +2150,7 @@ function Show-WpfGui {
                 if ($res -eq [System.Windows.MessageBoxResult]::Yes) {
                     $overwriteMuelle = [bool]($selectedApps['Muelle'] -and $st.Muelle)
                     $overwriteQNotch = [bool]($selectedApps['QNotch'] -and $st.QNotch)
+                    $overwritePrism = [bool]($selectedApps['Prism'] -and $st.Prism)
                 }
             }
 
@@ -2078,6 +2158,7 @@ function Show-WpfGui {
                 SkipBackupConfig        = $true
                 OverwriteExistingMuelle = $overwriteMuelle
                 OverwriteExistingQNotch = $overwriteQNotch
+                OverwriteExistingPrism  = $overwritePrism
                 SelectedApps            = $selectedApps
             }
         } catch { Write-Log ('ERROR: ' + $_.Exception.Message) }
