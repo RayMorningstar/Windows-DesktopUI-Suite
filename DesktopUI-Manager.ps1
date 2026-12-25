@@ -1093,9 +1093,12 @@ function Show-WpfGui {
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="DesktopUI Suite" Width="560" SizeToContent="Height"
-        WindowStartupLocation="CenterScreen" WindowStyle="None" AllowsTransparency="True"
+        WindowStartupLocation="CenterScreen" WindowStyle="None" AllowsTransparency="False"
         Background="Transparent" ResizeMode="NoResize"
         Foreground="#F8FAFC" FontFamily="Segoe UI Variable, Segoe UI">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="42" GlassFrameThickness="-1" CornerRadius="12" ResizeBorderThickness="0"/>
+    </WindowChrome.WindowChrome>
     <Window.Resources>
         <Style x:Key="TrafficBtn" TargetType="Button">
             <Setter Property="Width" Value="16"/>
@@ -1217,7 +1220,7 @@ function Show-WpfGui {
         </Style>
     </Window.Resources>
 
-    <Border CornerRadius="14" Background="#EA111318" BorderBrush="#26FFFFFF" BorderThickness="1">
+    <Border Background="#CC111318">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -1225,7 +1228,7 @@ function Show-WpfGui {
             </Grid.RowDefinitions>
 
             <!-- Frosted Glass (Acrylic) Title Bar -->
-            <Border x:Name="TitleBar" Grid.Row="0" Background="#CC161B26" CornerRadius="14,14,0,0"
+            <Border x:Name="TitleBar" Grid.Row="0" Background="#CC161B26"
                     BorderBrush="#1FFFFFFF" BorderThickness="0,0,0,1" Padding="18,11">
                 <DockPanel LastChildFill="False">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -1233,10 +1236,12 @@ function Show-WpfGui {
                         <TextBlock Text="DesktopUI Suite" FontSize="13.5" FontWeight="SemiBold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                        <Button x:Name="BtnMin" Style="{StaticResource TrafficBtn}" Background="#F59E0B" ToolTip="Minimize">
+                        <Button x:Name="BtnMin" Style="{StaticResource TrafficBtn}" Background="#F59E0B" ToolTip="Minimize"
+                                WindowChrome.IsHitTestVisibleInChrome="True">
                             <Path Data="M 1.5,4.5 L 7.5,4.5" Stroke="#141820" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                         </Button>
-                        <Button x:Name="BtnClose" Style="{StaticResource TrafficBtn}" Background="#EF4444" Margin="4,0,0,0" ToolTip="Close">
+                        <Button x:Name="BtnClose" Style="{StaticResource TrafficBtn}" Background="#EF4444" Margin="4,0,0,0" ToolTip="Close"
+                                WindowChrome.IsHitTestVisibleInChrome="True">
                             <Path Data="M 1.8,1.8 L 7.2,7.2 M 7.2,1.8 L 1.8,7.2" Stroke="#141820" StrokeThickness="1.7" StrokeStartLineCap="Round"/>
                         </Button>
                     </StackPanel>
@@ -1384,6 +1389,8 @@ public static class DwmAcrylicHelper {
             if ($hwnd -ne [IntPtr]::Zero) {
                 $dark = 1
                 [void][DwmAcrylicHelper]::DwmSetWindowAttribute($hwnd, 20, [ref]$dark, 4)
+                $round = 2
+                [void][DwmAcrylicHelper]::DwmSetWindowAttribute($hwnd, 33, [ref]$round, 4)
                 $acrylic = 3
                 [void][DwmAcrylicHelper]::DwmSetWindowAttribute($hwnd, 38, [ref]$acrylic, 4)
             }
