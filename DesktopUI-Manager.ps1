@@ -1401,7 +1401,7 @@ function Show-SelectiveSetupDialog([System.Windows.Window]$Owner) {
         $cb.IsChecked = $true
         $cb.Margin = '0,5,0,5'
         $cb.FontSize = 12.5
-        $cb.SetResourceReference([System.Windows.Controls.Control]::ForegroundProperty, 'ThemeTextPrimary')
+        $cb.Foreground = $dlg.Resources['ThemeTextPrimary']
         [void]$panel.Children.Add($cb)
         $checks.Add($cb)
     }
@@ -1458,7 +1458,7 @@ function Show-ConfigureBackupDialog([System.Windows.Window]$Owner) {
         $cb = New-Object System.Windows.Controls.CheckBox
         $cb.Content = "$($d.Label)  ($($d.Path))"
         $cb.Tag = Join-Path $d.Path 'DesktopUI-Backups'
-        $cb.SetResourceReference([System.Windows.Controls.Control]::ForegroundProperty, 'ThemeTextPrimary')
+        $cb.Foreground = $dlg.Resources['ThemeTextPrimary']
         $cb.Margin = '0,4,0,4'
         $cb.IsChecked = $true
         [void]$panel.Children.Add($cb)
@@ -1468,14 +1468,14 @@ function Show-ConfigureBackupDialog([System.Windows.Window]$Owner) {
     $localCb = New-Object System.Windows.Controls.CheckBox
     $localCb.Content = "Local folder ($script:LocalBackupDir)"
     $localCb.Tag = $script:LocalBackupDir
-    $localCb.SetResourceReference([System.Windows.Controls.Control]::ForegroundProperty, 'ThemeTextPrimary')
+    $localCb.Foreground = $dlg.Resources['ThemeTextPrimary']
     $localCb.Margin = '0,8,0,4'
     $localCb.IsChecked = ($drives.Count -eq 0)
     [void]$panel.Children.Add($localCb)
 
     $disableCb = New-Object System.Windows.Controls.CheckBox
     $disableCb.Content = 'Disable backups'
-    $disableCb.SetResourceReference([System.Windows.Controls.Control]::ForegroundProperty, 'ThemeDangerText')
+    $disableCb.Foreground = $dlg.Resources['ThemeDangerText']
     $disableCb.Margin = '0,8,0,4'
     [void]$panel.Children.Add($disableCb)
 
@@ -1871,10 +1871,10 @@ function Show-WpfGui {
         foreach ($pair in $pairs) {
             if ($pair[1]) {
                 $pair[0].Text = [char]0x2713 + ' Installed'
-                $pair[0].SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, 'BadgeInstalled' -replace '^', 'Theme')
+                $pair[0].Foreground = $win.Resources['ThemeBadgeInstalled']
             } else {
                 $pair[0].Text = [char]0x2022 + ' Not Installed'
-                $pair[0].SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, 'ThemeBadgeMissing')
+                $pair[0].Foreground = $win.Resources['ThemeBadgeMissing']
             }
         }
     }
