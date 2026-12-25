@@ -1548,7 +1548,14 @@ public static class DwmAcrylicHelper {
                             [System.Windows.MessageBoxImage]::Question
                         )
                         if ($delRes -eq [System.Windows.MessageBoxResult]::Yes) {
-                            Start-ProcessNoWindow -FilePath 'cmd.exe' -Arguments "/c timeout /t 2 /nobreak >nul & del /f /q `"$exeNow`""
+                            Ensure-Directory $script:InstallDir
+                            if (-not (Test-Path -LiteralPath $script:SetupExePath)) {
+                                Copy-Item -LiteralPath $exeNow -Destination $script:SetupExePath -Force
+                            }
+                            if (Test-Path -LiteralPath $script:SetupExePath) {
+                                Start-ProcessNoWindow -FilePath 'cmd.exe' -Arguments "/c ping 127.0.0.1 -n 3 > nul & del /f /q `"$exeNow`""
+                                $win.Close()
+                            }
                         }
                     }
                 } catch {}
