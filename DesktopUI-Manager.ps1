@@ -121,6 +121,7 @@ function Set-Progress([int]$Percent, [string]$Headline = '') {
 }
 
 function Ensure-Directory([string]$Path) {
+    if ([string]::IsNullOrWhiteSpace($Path)) { return }
     if (-not (Test-Path -LiteralPath $Path)) {
         New-Item -ItemType Directory -Path $Path -Force | Out-Null
     }
@@ -164,6 +165,7 @@ function Invoke-ProcessWaitNoWindow([string]$FilePath, [string]$Arguments = '', 
 }
 
 function Copy-TreeSafe([string]$Src, [string]$Dst) {
+    if ([string]::IsNullOrWhiteSpace($Src) -or [string]::IsNullOrWhiteSpace($Dst)) { return }
     if (-not (Test-Path -LiteralPath $Src)) { return }
     Ensure-Directory $Dst
     foreach ($item in Get-ChildItem -LiteralPath $Src -Force) {
@@ -189,7 +191,7 @@ function Copy-TreeSafe([string]$Src, [string]$Dst) {
 }
 
 function Get-ExeSemVer([string]$ExePath) {
-    if (-not (Test-Path -LiteralPath $ExePath)) { return '' }
+    if ([string]::IsNullOrWhiteSpace($ExePath) -or -not (Test-Path -LiteralPath $ExePath)) { return '' }
     try {
         $vi = (Get-Item -LiteralPath $ExePath).VersionInfo
         if ($vi.FileVersion) {
@@ -274,16 +276,16 @@ function Get-PrismExePath {
         'C:\Program Files\Prism\Prism.exe',
         'C:\Program Files\Prism Download Manager\Prism.exe'
     )) {
-        if (Test-Path -LiteralPath $cand) { return $cand }
+        if (-not [string]::IsNullOrWhiteSpace($cand) -and (Test-Path -LiteralPath $cand)) { return $cand }
     }
-    if (Test-Path -LiteralPath $script:PrismDir) {
+    if (-not [string]::IsNullOrWhiteSpace($script:PrismDir) -and (Test-Path -LiteralPath $script:PrismDir)) {
         $found = Get-ChildItem -LiteralPath $script:PrismDir -Filter '*.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($found) { return $found.FullName }
     }
     foreach ($regRoot in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*')) {
         try {
             $hit = Get-ItemProperty -Path $regRoot -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*Prism*' -and $_.InstallLocation } | Select-Object -First 1
-            if ($hit) {
+            if ($hit -and -not [string]::IsNullOrWhiteSpace($hit.InstallLocation) -and (Test-Path -LiteralPath $hit.InstallLocation)) {
                 $exe = Get-ChildItem -LiteralPath $hit.InstallLocation -Filter '*.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1
                 if ($exe) { return $exe.FullName }
             }
@@ -388,10 +390,12 @@ function Install-LatestOfficialQNotch {
 }
 
 function Install-LatestPrism {
+    if ([string]::IsNullOrWhiteSpace($script:PrismDir)) { $script:PrismDir = Join-Path $env:LOCALAPPDATA 'Programs\Prism' }
+    if ([string]::IsNullOrWhiteSpace($script:PrismExe)) { $script:PrismExe = Join-Path $script:PrismDir 'Prism.exe' }
     $existingExe = Get-PrismExePath
     $localVer = Get-ExeSemVer $existingExe
     $verFile = Join-Path $script:PrismDir 'version.txt'
-    $localTag = if (Test-Path -LiteralPath $verFile) { (Get-Content -LiteralPath $verFile -Raw).Trim() } else { '' }
+    $localTag = if (-not [string]::IsNullOrWhiteSpace($verFile) -and (Test-Path -LiteralPath $verFile)) { (Get-Content -LiteralPath $verFile -Raw).Trim() } else { '' }
 
     Write-Log 'Checking latest Prism release...'
     $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/FortoGraphy/prism-download-manager/releases/latest' -Headers @{ 'User-Agent' = 'DesktopUI-Manager' } -TimeoutSec 20
@@ -404,13 +408,13 @@ function Install-LatestPrism {
         return $false
     }
 
-    $zipAsset = $rel.assets | Where-Object { $_.name -like '*windows-x64-portable.zip' } | Select-Object -First 1
+    $zipAsset = $rel.assets | Where-Object { $_.name -like '*windows-x64-portable.zip' -and -not [string]::IsNullOrWhiteSpace([string]$_.browser_download_url) } | Select-Object -First 1
     if ($zipAsset) {
         $tmpZip = Join-Path $env:TEMP 'Prism-portable.zip'
         $stageDir = Join-Path $env:TEMP 'Prism-stage'
         try {
             Write-Log "Downloading Prism ($remoteTag)..."
-            Invoke-Download -Url $zipAsset.browser_download_url -OutFile $tmpZip
+            Invoke-Download -Url ([string]$zipAsset.browser_download_url) -OutFile $tmpZip
             $mb = [Math]::Round((Get-Item -LiteralPath $tmpZip).Length / 1MB, 2)
             Write-Log "Downloaded $($zipAsset.name) ($mb MB). Installing..."
             Stop-Process -Name '*Prism*' -Force -ErrorAction SilentlyContinue
@@ -431,17 +435,20 @@ function Install-LatestPrism {
             Write-Log "Prism updated to $remoteTag."
             return $true
         } finally {
-            if (Test-Path -LiteralPath $tmpZip) { Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue }
-            if (Test-Path -LiteralPath $stageDir) { Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue }
+            if (-not [string]::IsNullOrWhiteSpace($tmpZip) -and (Test-Path -LiteralPath $tmpZip)) { Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue }
+            if (-not [string]::IsNullOrWhiteSpace($stageDir) -and (Test-Path -LiteralPath $stageDir)) { Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue }
         }
     }
 
-    $exeAsset = $rel.assets | Where-Object { $_.name -like '*x64-setup.exe' } | Select-Object -First 1
-    if (-not $exeAsset) { throw 'No Windows x64 asset found on latest FortoGraphy/prism-download-manager release.' }
+    $exeAsset = $rel.assets | Where-Object { $_.name -like '*x64-setup.exe' -and -not [string]::IsNullOrWhiteSpace([string]$_.browser_download_url) } | Select-Object -First 1
+    if (-not $exeAsset) {
+        Write-Log 'Warning: No Windows x64 asset URL found on latest FortoGraphy/prism-download-manager release; skipping Prism.'
+        return $false
+    }
     $tmpExe = Join-Path $env:TEMP 'Prism-Setup.exe'
     try {
         Write-Log "Downloading Prism installer ($remoteTag)..."
-        Invoke-Download -Url $exeAsset.browser_download_url -OutFile $tmpExe
+        Invoke-Download -Url ([string]$exeAsset.browser_download_url) -OutFile $tmpExe
         Stop-Process -Name '*Prism*' -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
         Invoke-ProcessWaitNoWindow -FilePath $tmpExe -Arguments '/S' -TimeoutMs 90000
@@ -449,7 +456,7 @@ function Install-LatestPrism {
         Write-Log "Prism updated to $remoteTag."
         return $true
     } finally {
-        if (Test-Path -LiteralPath $tmpExe) { Remove-Item -LiteralPath $tmpExe -Force -ErrorAction SilentlyContinue }
+        if (-not [string]::IsNullOrWhiteSpace($tmpExe) -and (Test-Path -LiteralPath $tmpExe)) { Remove-Item -LiteralPath $tmpExe -Force -ErrorAction SilentlyContinue }
     }
 }
 
