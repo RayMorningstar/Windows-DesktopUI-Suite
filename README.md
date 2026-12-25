@@ -1,6 +1,6 @@
 # Windows DesktopUI Suite
 
-All-in-one Windows 11 macOS-style desktop suite installer (**Muelle + QNotch + Dynamic Theme + Everything**) with pre-configured settings, automatic flush alignment, AI-launch auto-sync, and multi-cloud backup.
+All-in-one Windows 11 macOS-style desktop suite installer (**Muelle + QNotch + Dynamic Theme + Everything + Prism**) with system-adaptive Light/Dark mode, selective app installation, conditional flush alignment, AI-launch auto-sync, and multi-cloud backup.
 
 ![Unified Windows 11 Desktop Preview](assets/combined-desktop-preview.png)
 
@@ -12,13 +12,13 @@ All-in-one Windows 11 macOS-style desktop suite installer (**Muelle + QNotch + D
    - Direct download: [`DesktopUI-Setup.exe`](https://github.com/RayMorningstar/Windows-DesktopUI-Suite/releases/latest/download/DesktopUI-Setup.exe)
 2. Double-click **`DesktopUI-Setup.exe`**.
    > **Windows SmartScreen Note:** Because `DesktopUI-Setup.exe` is compiled automatically by GitHub Actions without a paid EV code-signing certificate, Windows Defender SmartScreen may show *"Windows protected your PC"*. Click **More info** → **Run anyway** to run the installer.
-3. Use the clickable dark-themed **DesktopUI Suite** GUI window (custom icon, live app status badges, and CCleaner-style progress bar with zero terminal windows):
-   - **First-Time Install & Setup** — Checks each app individually (**Muelle**, **QNotch**, **Dynamic Theme**, **Voidtools Everything**); installs only missing apps and applies embedded `configs/` only for newly installed apps (preserving existing settings); registers QNotch under `%LOCALAPPDATA%\Programs\QNotch` with a Start Menu shortcut and Windows *Installed apps* entry; creates a `DesktopUI Suite` Start Menu shortcut; registers silent logon tasks (`StartDesktopUIOnLogon`, `SyncDesktopUIOnAILaunch`, `QNotch-Offset`); launches the desktop UI; configures cloud backup; and optionally cleans up a temporary `Downloads` installer.
-   - **Restart Muelle & QNotch** — Cleanly restarts `muelle.exe`, `QNotch.exe`, and the 28px Win32 flush-alignment watcher.
-   - **Update Muelle & QNotch Now** — Checks GitHub Releases for newer tags of Muelle and QNotch before downloading, updates only what changed, and restarts cleanly.
+3. Use the system-adaptive **DesktopUI Suite** GUI window (automatically matches Windows Light/Dark mode, custom icon, 5 live app status badges, and CCleaner-style progress bar with zero terminal windows):
+   - **First-Time Install & Setup** — Opens a selective app installer modal (**Muelle**, **QNotch**, **Dynamic Theme**, **Voidtools Everything**, **Prism**); installs only selected missing apps; offers an optional settings-overwrite prompt for already-installed apps; registers QNotch (`%LOCALAPPDATA%\Programs\QNotch`) and Prism (`%LOCALAPPDATA%\Programs\Prism`); registers `QNotch-Offset` only if **both** Muelle and QNotch are installed; configures cloud backup; and optionally cleans up a temporary installer.
+   - **Restart Muelle & QNotch** — Cleanly restarts installed `muelle.exe`, `QNotch.exe`, and the 28px flush-alignment watcher (when both are installed).
+   - **Update Muelle & QNotch Now** — Updates only apps currently installed on your system from their official GitHub releases.
    - **Configure Cloud Backup** — Checkbox selector for Google Drive, OneDrive, Dropbox, Proton Drive, iCloud Drive, local folder only (`backups/`), or disabling backups (`backup-config.json`).
-   - **Run Backup Now** — Compresses your Muelle, QNotch, and Everything configs plus suite scripts into a timestamped `.zip` in your selected destination(s), keeping the 5 newest backups per target.
-   - **Uninstall & Restore Stock Windows** — Prompts for confirmation, cleanly stops Muelle, QNotch, and background watchers, removes scheduled tasks and shortcuts, uninstalls Muelle, QNotch, Dynamic Theme, and Everything, and restarts `explorer.exe` to restore the native Windows taskbar.
+   - **Run Backup Now** — Compresses Muelle, QNotch, Everything, and Prism configs plus suite scripts into a timestamped `.zip` in your selected destination(s), keeping the 5 newest backups per target.
+   - **Uninstall & Restore Stock Windows** — Prompts for confirmation, stops and uninstalls Muelle, QNotch, Dynamic Theme, Everything, and Prism, removes scheduled tasks and shortcuts, and restarts `explorer.exe`.
 
 ---
 
@@ -49,3 +49,9 @@ All-in-one Windows 11 macOS-style desktop suite installer (**Muelle + QNotch + D
 ### 4. Voidtools Everything
 - **Official Website:** https://www.voidtools.com/ | **License:** Freeware (`winget install voidtools.Everything`)
 - Instantaneous `<0.1s` filename search across your entire SSD while keeping native Windows File Explorer as your default file manager.
+
+---
+
+### 5. Prism Download Manager
+- **Official Repo:** https://github.com/FortoGraphy/prism-download-manager | **License:** MIT / Open Source
+- Fast, lightweight open-source multi-connection download manager installed under `%LOCALAPPDATA%\Programs\Prism`.
