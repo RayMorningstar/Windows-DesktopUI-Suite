@@ -1092,9 +1092,9 @@ function Show-WpfGui {
     [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="DesktopUI Suite" Width="560" MinWidth="540" SizeToContent="Height"
+        Title="DesktopUI Suite" Width="560" SizeToContent="Height"
         WindowStartupLocation="CenterScreen" WindowStyle="None" AllowsTransparency="True"
-        Background="Transparent" ResizeMode="CanResize"
+        Background="Transparent" ResizeMode="NoResize"
         Foreground="#F8FAFC" FontFamily="Segoe UI Variable, Segoe UI">
     <Window.Resources>
         <Style x:Key="TrafficBtn" TargetType="Button">
@@ -1235,9 +1235,6 @@ function Show-WpfGui {
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                         <Button x:Name="BtnMin" Style="{StaticResource TrafficBtn}" Background="#F59E0B" ToolTip="Minimize">
                             <Path Data="M 1.5,4.5 L 7.5,4.5" Stroke="#141820" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                        </Button>
-                        <Button x:Name="BtnMax" Style="{StaticResource TrafficBtn}" Background="#10B981" ToolTip="Maximize / Restore">
-                            <Path Data="M 1,1 L 5,1 L 1,5 Z M 8,8 L 4,8 L 8,4 Z" Fill="#141820"/>
                         </Button>
                         <Button x:Name="BtnClose" Style="{StaticResource TrafficBtn}" Background="#EF4444" Margin="4,0,0,0" ToolTip="Close">
                             <Path Data="M 1.8,1.8 L 7.2,7.2 M 7.2,1.8 L 1.8,7.2" Stroke="#141820" StrokeThickness="1.7" StrokeStartLineCap="Round"/>
@@ -1414,13 +1411,6 @@ public static class DwmAcrylicHelper {
         }
     })
     $win.FindName('BtnMin').Add_Click({ $win.WindowState = [System.Windows.WindowState]::Minimized })
-    $win.FindName('BtnMax').Add_Click({
-        $win.WindowState = if ($win.WindowState -eq [System.Windows.WindowState]::Maximized) {
-            [System.Windows.WindowState]::Normal
-        } else {
-            [System.Windows.WindowState]::Maximized
-        }
-    })
     $win.FindName('BtnClose').Add_Click({ $win.Close() })
 
     $logBox = $win.FindName('LogBox')
