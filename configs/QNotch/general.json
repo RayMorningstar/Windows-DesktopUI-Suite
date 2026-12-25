@@ -1,70 +1,64 @@
 ﻿{
-    "DisabledModules":  [
-                            "github",
-                            "agents",
-                            "ai",
-                            "calculator"
-                        ],
-    "CardOrder":  [
-                      "stats",
-                      "weather",
-                      "volume",
-                      "timer",
-                      "colorpicker",
-                      "headphones",
-                      "clipboard",
-                      "ai-usage",
-                      "notifications",
-                      "ai-apps",
-                      "files",
-                      "scheduled",
-                      "note",
-                      "media"
-                  ],
-    "TabOrder":  [
-
-                 ],
-    "NotchSpots":  {
-                       "service.exe":  -56.5
-                   },
-    "NotchX":  0,
-    "NotchSpotHintShown":  true,
-    "CardVisible":  {
-                        "ai-usage":  false,
-                        "ai-apps":  false,
-                        "media":  false
-                    },
-    "CardSizes":  {
-
-                  },
-    "MonitorIndex":  0,
-    "AllDisplays":  false,
-    "HoverDwellMs":  50,
-    "LeaveDelayMs":  100,
-    "OpenOn":  "Hover",
-    "Pinned":  false,
-    "ToggleHotkey":  "Ctrl+Shift+Q",
-    "GameModeHotkey":  "Ctrl+Shift+G",
-    "AccentColor":  "#5B9DFF",
-    "Theme":  "Dark",
-    "ReduceMotion":  false,
-    "ProfileName":  "User",
-    "ProfileImagePath":  "",
-    "StartWithWindows":  true,
-    "HideFromCapture":  false,
-    "ShareUsageData":  true,
-    "CheckForUpdates":  true,
-    "UpdateChecksChoiceMade":  true,
-    "LastNotifiedUpdateVersion":  "0.16.0",
-    "OnboardingDone":  true,
-    "FirstRunAt":  "2026-12-19T18:19:18.6323108+00:00",
-    "QuitQuestionAsked":  false,
-    "LastTab":  "home",
-    "Language":  "",
-    "LocalEnabledModules":  [
-
-                            ],
-    "NotchPosition":  "PerApp",
-    "MakeRoomForTabs":  true,
-    "ThinLine":  false
+  "DisabledModules": [
+    "github",
+    "agents",
+    "ai",
+    "calculator"
+  ],
+  "CardOrder": [
+    "stats",
+    "weather",
+    "volume",
+    "timer",
+    "colorpicker",
+    "headphones",
+    "clipboard",
+    "ai-usage",
+    "notifications",
+    "ai-apps",
+    "files",
+    "scheduled",
+    "note",
+    "media"
+  ],
+  "TabOrder": [],
+  "NotchSpots": {
+    "service.exe": -56.5
+  },
+  "NotchX": 0,
+  "NotchSpotHintShown": true,
+  "CardVisible": {
+    "ai-usage": false,
+    "ai-apps": false,
+    "media": false
+  },
+  "CardSizes": {},
+  "MonitorIndex": 0,
+  "AllDisplays": false,
+  "HoverDwellMs": 50,
+  "LeaveDelayMs": 100,
+  "OpenOn": "Hover",
+  "Pinned": false,
+  "ToggleHotkey": "Ctrl\u002BShift\u002BQ",
+  "GameModeHotkey": "Ctrl\u002BShift\u002BG",
+  "AccentColor": "#5B9DFF",
+  "Theme": "Dark",
+  "ReduceMotion": false,
+  "ProfileName": "User",
+  "ProfileImagePath": "",
+  "StartWithWindows": true,
+  "HideFromCapture": false,
+  "ShareUsageData": true,
+  "CheckForUpdates": true,
+  "UpdateChecksChoiceMade": true,
+  "LastNotifiedUpdateVersion": "0.16.0",
+  "OnboardingDone": true,
+  "FirstRunAt": "2026-12-19T18:19:18.6323108+00:00",
+  "QuitQuestionAsked": false,
+  "LastTab": "home",
+  "Language": "",
+  "LocalEnabledModules": [],
+  "NotchPosition": "PerApp",
+  "MakeRoomForTabs": true,
+  "ThinLine": false
 }

@@ -517,10 +517,85 @@ function Export-SanitizedPrismConfig {
     }
 }
 
+function Export-SanitizedTextCopy([string]$SrcFile, [string]$DstFile) {
+    if ([string]::IsNullOrWhiteSpace($SrcFile) -or [string]::IsNullOrWhiteSpace($DstFile)) { return }
+    if (-not (Test-Path -LiteralPath $SrcFile)) { return }
+    Ensure-Directory (Split-Path -Path $DstFile -Parent)
+    $raw = Get-Content -LiteralPath $SrcFile -Raw -ErrorAction SilentlyContinue
+    if ($null -eq $raw) { return }
+    $escUser = [regex]::Escape($env:USERPROFILE)
+    $escUserJson = [regex]::Escape(($env:USERPROFILE -replace '\\', '\\'))
+    $clean = [regex]::Replace($raw, $escUserJson, '%USERPROFILE%', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    $clean = [regex]::Replace($clean, $escUser, '%USERPROFILE%', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    Set-Content -LiteralPath $DstFile -Value $clean -Encoding UTF8
+}
+
+function Export-SanitizedSuiteConfigs {
+    $repoRoot = $null
+    foreach ($cand in @($script:ScriptDir, $script:InstallDir)) {
+        if (-not [string]::IsNullOrWhiteSpace($cand) -and (Test-Path -LiteralPath (Join-Path $cand '.git')) -and (Test-Path -LiteralPath (Join-Path $cand 'configs'))) {
+            $repoRoot = $cand
+            break
+        }
+    }
+    if (-not $repoRoot) { return }
+    $configsRoot = Join-Path $repoRoot 'configs'
+
+    # 1. Muelle (exclude lock, search-history.tsv, logs, cache; strip personal C:\Users paths)
+    $mSrc = Join-Path $env:APPDATA 'Muelle'
+    if (Test-Path -LiteralPath $mSrc) {
+        $mDst = Join-Path $configsRoot 'Muelle'
+        Ensure-Directory $mDst
+        foreach ($mf in @('config.json', 'launchpad-pins.txt', 'config.toml', 'settings.json')) {
+            $srcPath = Join-Path $mSrc $mf
+            if (Test-Path -LiteralPath $srcPath) {
+                Export-SanitizedTextCopy $srcPath (Join-Path $mDst $mf)
+            }
+        }
+        $mCfgPath = Join-Path $mDst 'config.json'
+        if (Test-Path -LiteralPath $mCfgPath) {
+            try {
+                $mObj = Get-Content -LiteralPath $mCfgPath -Raw | ConvertFrom-Json
+                foreach ($arrProp in @('pinned', 'recent', 'taskbarPins')) {
+                    if ($null -ne $mObj.$arrProp) {
+                        $mObj.$arrProp = @($mObj.$arrProp | Where-Object { $_ -and ($_ -notmatch '(?i)(%USERPROFILE%|c:\\+users\\+)') })
+                    }
+                }
+                $mObj | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $mCfgPath -Encoding UTF8
+            } catch {}
+        }
+    }
+
+    # 2. QNotch (safe settings only; exclude clipboard.json, file shelf items, note.txt, history, analytics, calculator sheets)
+    $qSrc = Join-Path $env:APPDATA 'QNotch'
+    if (Test-Path -LiteralPath $qSrc) {
+        $qDst = Join-Path $configsRoot 'QNotch'
+        Ensure-Directory $qDst
+        foreach ($qf in @('colorpicker.json', 'gamemode.json', 'general.json', 'notifications.json', 'timer.json', 'weather.json', 'windows-presentation.json')) {
+            $srcPath = Join-Path $qSrc $qf
+            if (Test-Path -LiteralPath $srcPath) {
+                Export-SanitizedTextCopy $srcPath (Join-Path $qDst $qf)
+            }
+        }
+    }
+
+    # 3. Voidtools Everything (Everything.ini only; exclude Search History.csv & Run History.csv)
+    $eSrc = Join-Path $env:APPDATA 'Everything\Everything.ini'
+    if (Test-Path -LiteralPath $eSrc) {
+        $eDst = Join-Path $configsRoot 'Everything\Everything.ini'
+        Export-SanitizedTextCopy $eSrc $eDst
+    }
+
+    # 4. Prism (clean JSON/TOML/config files only; exclude *.db*, history, logs, tools, cache, native-messaging)
+    Export-SanitizedPrismConfig
+    Write-Log 'Synced sanitized app configs into repo configs\.'
+}
+
 function Ensure-SuiteAssetsAndConfigs {
     param(
         [switch]$ApplyMuelleConfig,
         [switch]$ApplyQNotchConfig,
+        [switch]$ApplyEverythingConfig,
         [switch]$ApplyPrismConfig
     )
 
@@ -586,6 +661,12 @@ function Ensure-SuiteAssetsAndConfigs {
         $qSrc = Join-Path $targetConfigs 'QNotch'
         if (Test-Path -LiteralPath $qSrc) { Copy-TreeSafe $qSrc (Join-Path $env:APPDATA 'QNotch') }
         Write-Log 'Applied default QNotch config.'
+    }
+
+    if ($ApplyEverythingConfig) {
+        $eSrc = Join-Path $targetConfigs 'Everything'
+        if (Test-Path -LiteralPath $eSrc) { Copy-TreeSafe $eSrc (Join-Path $env:APPDATA 'Everything') }
+        Write-Log 'Applied default Everything config.'
     }
 
     if ($ApplyPrismConfig) {
@@ -806,7 +887,7 @@ function Invoke-Backup {
                 Copy-PrismTreeFiltered -Src $pSrc.Path -Dst (Join-Path $tempRoot ('PrismConfig\' + $pSrc.Label))
             }
         }
-        Export-SanitizedPrismConfig
+        Export-SanitizedSuiteConfigs
 
         $scriptsDst = Join-Path $tempRoot 'DesktopUI'
         Ensure-Directory $scriptsDst
@@ -887,8 +968,9 @@ function Invoke-Setup {
 
     $applyMuelle = $wantMuelle -and ((-not $status.Muelle) -or $OverwriteExistingMuelle)
     $applyQNotch = $wantQNotch -and ((-not $status.QNotch) -or $OverwriteExistingQNotch)
+    $applyEverything = $wantEverything -and (-not $status.Everything)
     $applyPrism = $wantPrism -and ((-not $status.Prism) -or $OverwriteExistingPrism)
-    Ensure-SuiteAssetsAndConfigs -ApplyMuelleConfig:$applyMuelle -ApplyQNotchConfig:$applyQNotch
+    Ensure-SuiteAssetsAndConfigs -ApplyMuelleConfig:$applyMuelle -ApplyQNotchConfig:$applyQNotch -ApplyEverythingConfig:$applyEverything
 
     if ($wantMuelle) {
         $doneSteps++
@@ -2086,7 +2168,7 @@ function Show-WpfGui {
         $iss = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
         $exportFuncs = @(
             'Write-Log', 'Set-Progress', 'Ensure-Directory', 'Start-ProcessNoWindow', 'Invoke-Download', 'Invoke-ProcessWaitNoWindow', 'Copy-TreeSafe',
-            'Copy-PrismTreeFiltered', 'Export-SanitizedPrismConfig',
+            'Copy-PrismTreeFiltered', 'Export-SanitizedPrismConfig', 'Export-SanitizedTextCopy', 'Export-SanitizedSuiteConfigs',
             'Get-ExeSemVer', 'Register-QNotchApp', 'Register-PrismApp', 'Get-PrismExePath', 'Get-AppInstallStatus', 'Install-LatestMuelle',
             'Install-LatestOfficialQNotch', 'Install-LatestPrism', 'Ensure-SuiteAssetsAndConfigs', 'Register-DesktopTasks',
             'Set-BackupTask', 'Get-DetectedCloudDrives', 'Save-BackupChoice', 'Invoke-Backup',

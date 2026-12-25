@@ -14,9 +14,7 @@
 
                ],
     "recent":  [
-                   "shell:AppsFolder\\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
-                   "c:\\program files\\teracopy\\teracopy.exe",
-                   "c:\\windows\\system32\\windowspowershell\\v1.0\\powershell.exe"
+                   "c:\\windows\\system32\\credentialuibroker.exe"
                ],
     "taskbarPins":  [
                         "shell:AppsFolder\\Microsoft.WindowsStore_8wekyb3d8bbwe!App",
