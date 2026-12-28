@@ -1,0 +1,10 @@
+﻿{
+  "ToastSeconds": 6,
+  "RetentionDays": 1,
+  "OpenOnError": true,
+  "Sound": true,
+  "QuietDuringCalls": true,
+  "HttpEnabled": true,
+  "HttpPort": 47821,
+  "MutedApps": []
+}

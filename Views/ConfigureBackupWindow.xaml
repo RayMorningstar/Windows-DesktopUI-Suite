@@ -1,0 +1,94 @@
+<Window x:Class="DesktopUI.Views.ConfigureBackupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="Configure Cloud Backup"
+        Width="460"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        WindowStyle="None"
+        AllowsTransparency="False"
+        ResizeMode="NoResize"
+        Background="{StaticResource ThemeWindowBg}"
+        Foreground="{StaticResource ThemeTextPrimary}"
+        FontFamily="Segoe UI Variable, Segoe UI">
+
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="38"
+                            GlassFrameThickness="0"
+                            CornerRadius="12"
+                            ResizeBorderThickness="0" />
+    </shell:WindowChrome.WindowChrome>
+
+    <Border Background="{StaticResource ThemeWindowBg}"
+            BorderBrush="{StaticResource ThemeOuterBorder}"
+            BorderThickness="1">
+        <StackPanel>
+            <Border Background="{StaticResource ThemeTitleBarBg}"
+                    BorderBrush="{StaticResource ThemeTitleDivider}"
+                    BorderThickness="0,0,0,1"
+                    Padding="18,10"
+                    MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <TextBlock Text="Configure Cloud Backup"
+                           FontSize="13"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource ThemeTextPrimary}" />
+            </Border>
+
+            <StackPanel Margin="20">
+                <TextBlock Text="Select Cloud Backup Destinations"
+                           FontSize="15"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource ThemeTextPrimary}"
+                           Margin="0,0,0,4" />
+                <TextBlock Text="Retains the 5 newest timestamped .zip snapshots per target."
+                           FontSize="12"
+                           Foreground="{StaticResource ThemeTextMuted}"
+                           Margin="0,0,0,14" />
+
+                <ItemsControl ItemsSource="{Binding CloudTargets}" IsEnabled="{Binding DestinationsEnabled}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <CheckBox Content="{Binding DisplayLabel}"
+                                      IsChecked="{Binding IsChecked}"
+                                      Foreground="{StaticResource ThemeTextPrimary}"
+                                      Margin="0,4" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <CheckBox Content="{Binding LocalFolderLabel}"
+                          IsChecked="{Binding UseLocalFolder}"
+                          IsEnabled="{Binding DestinationsEnabled}"
+                          Foreground="{StaticResource ThemeTextPrimary}"
+                          Margin="0,8,0,4" />
+
+                <CheckBox Content="Disable backups"
+                          IsChecked="{Binding DisableBackups}"
+                          Foreground="{StaticResource ThemeDangerText}"
+                          Margin="0,8,0,16" />
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="Cancel"
+                            Width="90"
+                            Height="32"
+                            Margin="0,0,8,0"
+                            Cursor="Hand"
+                            Background="{StaticResource ThemeCardBg}"
+                            Foreground="{StaticResource ThemeTextPrimary}"
+                            BorderBrush="{StaticResource ThemeCardBorder}"
+                            Click="CancelButton_Click" />
+                    <Button Content="Save"
+                            Width="90"
+                            Height="32"
+                            Cursor="Hand"
+                            Background="#3B82F6"
+                            Foreground="#FFFFFF"
+                            BorderThickness="0"
+                            FontWeight="SemiBold"
+                            Click="SaveButton_Click" />
+                </StackPanel>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

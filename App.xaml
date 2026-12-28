@@ -1,0 +1,49 @@
+<Application x:Class="DesktopUI.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ui:ThemesDictionary Theme="Dark" />
+                <ui:ControlsDictionary />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- DesktopUI Dark Card Palette matching DesktopUI-Manager.ps1 -->
+            <SolidColorBrush x:Key="ThemeWindowBg" Color="#111318" />
+            <SolidColorBrush x:Key="ThemeTitleBarBg" Color="#000000" />
+            <SolidColorBrush x:Key="ThemeTitleDivider" Color="#1FFFFFFF" />
+            <SolidColorBrush x:Key="ThemeOuterBorder" Color="#26FFFFFF" />
+
+            <SolidColorBrush x:Key="ThemeCardBg" Color="#1A1D24" />
+            <SolidColorBrush x:Key="ThemeCardHoverBg" Color="#232833" />
+            <SolidColorBrush x:Key="ThemeCardPressedBg" Color="#2B313E" />
+            <SolidColorBrush x:Key="ThemeCardBorder" Color="#2B303C" />
+            <SolidColorBrush x:Key="ThemeCardHoverBorder" Color="#3E4656" />
+
+            <SolidColorBrush x:Key="ThemePrimaryBg" Color="#1A2642" />
+            <SolidColorBrush x:Key="ThemePrimaryHoverBg" Color="#213154" />
+            <SolidColorBrush x:Key="ThemePrimaryPressedBg" Color="#283C66" />
+            <SolidColorBrush x:Key="ThemePrimaryBorder" Color="#3B82F6" />
+            <SolidColorBrush x:Key="ThemePrimaryHoverBorder" Color="#60A5FA" />
+
+            <SolidColorBrush x:Key="ThemeDangerBg" Color="#1E171B" />
+            <SolidColorBrush x:Key="ThemeDangerHoverBg" Color="#2B1E24" />
+            <SolidColorBrush x:Key="ThemeDangerPressedBg" Color="#36242B" />
+            <SolidColorBrush x:Key="ThemeDangerBorder" Color="#4C242B" />
+            <SolidColorBrush x:Key="ThemeDangerHoverBorder" Color="#7F1D1D" />
+            <SolidColorBrush x:Key="ThemeDangerText" Color="#FCA5A5" />
+
+            <SolidColorBrush x:Key="ThemeTextPrimary" Color="#F8FAFC" />
+            <SolidColorBrush x:Key="ThemeTextSecondary" Color="#CBD5E1" />
+            <SolidColorBrush x:Key="ThemeTextMuted" Color="#94A3B8" />
+            <SolidColorBrush x:Key="ThemeBadgeInstalled" Color="#4ADE80" />
+            <SolidColorBrush x:Key="ThemeBadgeMissing" Color="#64748B" />
+
+            <SolidColorBrush x:Key="ThemeProgressTrack" Color="#262B36" />
+            <SolidColorBrush x:Key="ThemeProgressFill" Color="#3B82F6" />
+            <SolidColorBrush x:Key="ThemeLogBg" Color="#111318" />
+            <SolidColorBrush x:Key="ThemeLogText" Color="#CBD5E1" />
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

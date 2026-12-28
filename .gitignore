@@ -1,0 +1,12 @@
+/QNotch/
+/backups/
+/backup-config.json
+/installed-versions.json
+/qnotch-fork/
+.tokenade/
+*.tmp
+*.log
+bin/
+obj/
+publish/
+.vs/
