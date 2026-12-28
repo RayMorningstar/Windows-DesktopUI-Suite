@@ -1,29 +1,38 @@
-# DesktopUI Suite
+# DesktopUI Suite (v2.0.0)
 
-A native Windows 11 **C# WPF (.NET 9 + WPF-UI 4.3.0)** desktop suite manager featuring a fixed-size dark card UI, AMOLED black draggable title bar with pop-out macOS window controls, native Windows Registry & Service management, installed-only app updating, and multi-cloud configuration backup/cleanup utilities.
+**v2.0.0** is a complete rewrite in **native C# WPF (`.NET 9` / `net9.0-windows` with `WPF-UI 4.3.0`)** — delivering **zero antivirus false positives** (replacing the legacy PowerShell `ps2exe` wrapper, archived on the [`legacy-powershell`](../../tree/legacy-powershell) branch).
 
 ![Unified Windows 11 Desktop Preview](assets/combined-desktop-preview.png)
 
 ---
 
-## Features
+## What's New in v2.0.0
 
-- **Native Dark Windows 11 Shell:** Built with `.NET 9` (`net9.0-windows`) and `WPF-UI 4.3.0` (`#111318` / `#1A1D24` / `#2B303C` dark card palette, `#000000` AMOLED draggable title bar, rounded DWM corners, and macOS `#FFBD2E` / `#FF5F56` Minimize & Close buttons).
-- **Live Status Monitoring:** Detects installed state and version metadata natively via the Windows Registry (`HKCU`/`HKLM`), filesystem paths, AppX packages, and `System.ServiceProcess.ServiceController` (including Voidtools Everything background service status).
-- **Selective App Installer:** Interactive modal to install **Muelle**, **QNotch**, **Dynamic Theme**, **Voidtools Everything**, and **Prism Download Manager** cleanly with optional overwrite prompts for existing configs.
-- **Installed-Only App Updater:** Checks GitHub Releases (`crafter-station/Muelle`, `Somafet/qnotch`, `FortoGraphy/prism-download-manager`) and `winget` upgrades exclusively for apps already installed on the system.
-- **Native Win32 Background Watchers & Tasks:** Includes built-in headless C# modes (`-Action Offset` via Win32 `SetWinEventHook`, `-Action SyncAI`, `-Action OpenQNotchSettings` via UI Automation, `-Action Restart`, `-Action Backup`) and native Task Scheduler / Start Menu integrations with zero console windows.
-- **Multi-Cloud Backup & System Cleanup:** Compresses app configs into timestamped `.zip` snapshots across Google Drive, OneDrive, Dropbox, Proton Drive, iCloud Drive, or `backups/` (retaining the 5 newest), and cleanly uninstalls suite apps, Registry uninstall entries, Startup shortcuts, and scheduled tasks while restoring `explorer.exe`.
+- **Zero Antivirus False Positives:** Compiled directly as a native single-file `.NET 9` WPF desktop application (`DesktopUI.exe`) without PowerShell script-to-EXE wrapping.
+- **AMOLED Black Title Bar & macOS Controls:** Fixed-size dark card UI (`#111318` / `#1A1D24` / `#2B303C`) with an `#000000` draggable top bar, pop-out macOS-style **Minimize (`#FFBD2E`)** and **Close (`#FF5F56`)** buttons, and the native DesktopUI Suite icon (`assets/app_logo.png` / `assets/app.ico`).
+- **Native Windows Registry & Service Controls:** Directly reads and manages per-user Registry state (`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall`, AppX packages), Windows Services via `System.ServiceProcess.ServiceController` (such as Voidtools Everything), WMI process management (`System.Management`), Windows Task Scheduler XML jobs, and a native Win32 `SetWinEventHook` offset watcher (`-Action Offset`) with zero hidden PowerShell windows.
+- **Installed-Only App Updater:** Checks official GitHub Releases (`crafter-station/Muelle`, `Somafet/qnotch`, `FortoGraphy/prism-download-manager`) and `winget` upgrades exclusively for suite apps already installed on your PC.
+- **System Cleanup & Multi-Cloud Backups:** Stages and rotates the 5 newest `.zip` config snapshots across Google Drive, OneDrive, Dropbox, Proton Drive, iCloud Drive, or `backups/`, and cleanly uninstalls suite apps, tasks, shortcuts, and Registry entries while restoring `explorer.exe`.
 
 ---
 
 ## Quick Start
 
-1. Download **`DesktopUI.exe`** from the [**Latest Releases**](https://github.com/RayMorningstar/Windows-DesktopUI-Suite/releases/latest) page.
-2. Run **`DesktopUI.exe`** (requests Administrator elevation via `app.manifest` to manage Windows services, scheduled tasks, and `winget` packages cleanly).
-3. Use the **First-Time Install & Setup**, **Restart**, **Update**, **Configure Cloud Backup**, **Run Backup Now**, or **Uninstall & Restore Stock Windows** action cards, and expand **Show details ▾** for real-time progress logs.
+1. Download **`DesktopUI.exe`** from the [**v2.0.0 Latest Release**](https://github.com/RayMorningstar/Windows-DesktopUI-Suite/releases/latest) page.
+2. Launch **`DesktopUI.exe`** (requests Administrator elevation via `app.manifest` to manage Windows services, scheduled tasks, and `winget` installs cleanly).
+3. Select any action card (**First-Time Install & Setup**, **Restart Muelle & QNotch**, **Update Muelle & QNotch Now**, **Configure Cloud Backup**, **Run Backup Now**, or **Uninstall & Restore Stock Windows**) and click **Show details ▾** for real-time progress logs.
 
-> **Windows SmartScreen Note:** Unsigned release builds may show Windows Defender SmartScreen (*"Windows protected your PC"*). Click **More info** -> **Run anyway** to proceed.
+> **Windows SmartScreen Note:** Because personal open-source releases are not EV code-signed, SmartScreen may display *"Windows protected your PC"* on first launch. Click **More info** -> **Run anyway**.
+
+---
+
+## Suite Components
+
+- **Muelle** (`https://github.com/crafter-station/Muelle`) — macOS-style top menu bar and dock.
+- **QNotch** (`https://github.com/Somafet/qnotch`) — Windows 11 Dynamic Island overlay aligned flush below Muelle via `-Action Offset`.
+- **Dynamic Theme** (`9NBLGGH1ZBKW`) — Daily Windows Spotlight lock screen and Bing desktop wallpapers.
+- **Voidtools Everything** (`voidtools.Everything`) — Instant `<0.1s` file search & background indexing service.
+- **Prism Download Manager** (`https://github.com/FortoGraphy/prism-download-manager`) — Open-source multi-connection download manager.
 
 ---
 
